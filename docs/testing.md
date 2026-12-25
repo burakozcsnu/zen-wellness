@@ -16,7 +16,7 @@ Tests never touch production. They use a separate Supabase project called `zen-t
 | 5 | Click-through wizard (every nav item and tab, both roles, phone + desktop) | `tests/e2e/crawl.spec.js` | `npm run test:e2e` | yes |
 | 6 | Performance (query speed on big data, load ramp to 100 users, browser speed, memory) | `tests/perf/` | `npm run test:perf:seed` once, then `npm run test:perf` | yes |
 
-**Browsers:** every end-to-end spec runs in Chromium on a desktop and on an iPhone-sized screen (`desktop`, `phone`). The layout specs (`crawl`, `mobile-nav`, `ui-rows`) also run in WebKit, Safari's own engine (`phone-safari`), because Chromium cannot show Safari-only layout problems such as the notch. Locally: `npx playwright install chromium webkit`.
+**Browsers:** every end-to-end spec runs in Chromium on a desktop and on an iPhone-sized screen (`desktop`, `phone`). The layout specs (`crawl`, `mobile-nav`, `ui-rows`) and the login spec (`auth`) also run in WebKit, Safari's own engine (`phone-safari`), because Chromium cannot show Safari-only layout problems such as the notch. Locally: `npx playwright install chromium webkit`.
 
 **Shared test database:** CI jobs that rebuild or use `zen-test` (e2e and the weekly perf run) share one queue (`concurrency: zen-test-database`), so two runs never rebuild it at the same time. A run waits for the one in front of it; if three queue up, the middle one is cancelled (re-run it).
 
@@ -64,6 +64,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Trainer: weekly session create + delete (client is notified), edit a client, delete a measurement, delete a document (row + file), delete a client completely (real counts in the confirmation, cascade, files) | `trainer-forms.spec.js` | passing |
 | Trainer builds a workout (every set stored) and a diet plan from the food library; the client sees the workout | `trainer-programs.spec.js` | passing |
 | Wrong password, role separation (client on trainer door and the reverse), a saved login opens the trainer panel or client portal on load with no splash tap or password (iOS restarts the app after a lock), sign-out, sign-up and password-reset screens, login form reachable on short screens | `auth.spec.js` | passing (sign-up and reset requests are answered by the test: e-mail delivery itself is not tested) |
+| New password screen opened by a real reset link (test project): mistakes explained, old password refused, reload keeps asking, success shown, old password stops working, login with the new one; an expired link says so; a sign-up style login link stays in the app | `auth.spec.js` (desktop, phone, phone-safari) | passing |
 | Live sync between two trainer windows (add, rename, delete) | `realtime.spec.js` | passing |
 | Heavy history: a client with 2,000 measurements shows the true latest one; dashboard figure equals the database | `tests/perf/frontend.spec.js` | passing |
 

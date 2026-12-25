@@ -2212,6 +2212,8 @@ body .btn-logout, body .sidebar-actions .btn-logout, body .btn-delete { min-heig
 body .btn-secondary, body .btn-primary, body .profile-edit-btn, body .schedule-add-row { min-height: 44px; }
 .modal button.btn-secondary, .modal-content > button, #p-exercise-rows + button { min-height: 44px; }
 body.member-portal-active #sync-status, body.member-portal-active #version-tag { display: none; }
+/* The status pill would cover the last button of an open login or new-password form. */
+body:not(.portal-entered):has(.splash-auth-panel[aria-hidden="false"]) #sync-status { display: none; }
 .member-portal-header .btn-logout { background: none; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; font: inherit; cursor: pointer; }
 /* The sync pill sits at the bottom centre (the top covered the header buttons and modal close icons). */
 #sync-status { top: auto; bottom: 0.75rem; left: 50%; right: auto; transform: translateX(-50%); }
@@ -2427,6 +2429,7 @@ body .btn-filter-toggle { background: var(--surface-raised, #1b1b1b); color: var
 :root[data-theme="light"] .fab { background: var(--primary-strong); color: #ffffff; border-color: var(--primary-strong); box-shadow: 0 10px 24px rgba(60, 40, 20, 0.2); }
 :root[data-theme="light"] .btn-primary:hover,
 :root[data-theme="light"] .fab:hover { background: var(--primary); border-color: var(--primary); }
+:root[data-theme="light"] .brand-splash .btn-primary { color: #050505; }
 :root[data-theme="light"] .measurement-summary,
 :root[data-theme="light"] .last-perf-hint { background: var(--surface-soft); border-color: var(--border); }
 :root[data-theme="light"] .tag,

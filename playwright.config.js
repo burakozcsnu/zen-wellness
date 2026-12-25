@@ -18,6 +18,6 @@ module.exports = defineConfig({
     { name: 'phone', use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium', channel } },
     // Safari's own engine (WebKit) on an iPhone-sized screen. Chromium cannot show Safari-only layout problems
     // (for example the notch height), so the layout specs also run here. Only these specs: the rest are not layout checks.
-    { name: 'phone-safari', testMatch: /(mobile-nav|ui-rows|crawl|install-hint|theme)\.spec\.js/, use: { ...devices['iPhone 13'], serviceWorkers: 'block' } } // WebKit skips page.route for pages a service worker controls, which would send requests to production
+    { name: 'phone-safari', testMatch: /(auth|mobile-nav|ui-rows|crawl|install-hint|theme)\.spec\.js/, use: { ...devices['iPhone 13'], serviceWorkers: 'block' } } // WebKit skips page.route for pages a service worker controls, which would send requests to production
   ]
 });

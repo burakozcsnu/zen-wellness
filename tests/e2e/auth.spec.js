@@ -2,7 +2,7 @@
 // Sign-up and reset requests are answered by the test itself (no real e-mail is ever sent, Supabase's e-mail delivery
 // is not tested here): what is checked is what the screen sends and what it tells the person.
 const { test, expect, login } = require('./fixtures');
-const { env } = require('../helpers/api');
+const { env, signIn } = require('../helpers/api');
 
 // The app marks a signed-in screen with these body classes.
 const expectSignedOut = page => Promise.all([expect(page.locator('body')).not.toHaveClass(/portal-entered/), expect(page.locator('body')).not.toHaveClass(/member-portal-active/)]);
@@ -105,6 +105,98 @@ test.describe('sign up and password reset', () => {
     await page.locator('#auth-email').fill(env.clientEmail);
     await page.locator('#auth-reset-button').click();
     await expect(page.locator('#auth-error')).toHaveText('Şifre sıfırlama bağlantısı gönderilemedi.', { timeout: 10000 });
+  });
+});
+
+// The link is a real one from the test project (created with its secret key, so no e-mail is sent) for a throwaway account.
+test.describe('new password from the e-mail link', () => {
+  const secret = process.env.ZEN_TESTDB_SECRET_KEY;
+  const adminHeaders = { apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' };
+  const adminApi = async (method, path, body) => {
+    const response = await fetch(`${env.url}/auth/v1/admin/${path}`, { method, headers: adminHeaders, body: body && JSON.stringify(body) });
+    if (!response.ok) throw new Error(`${method} admin/${path.split('/')[0]} failed: HTTP ${response.status}`);
+    return response.json();
+  };
+  let user;
+  test.beforeEach(async () => {
+    user = await adminApi('POST', 'users', { email: `reset-${Date.now()}@example.com`, password: 'Eski-Parola-123', email_confirm: true });
+  });
+  test.afterEach(async () => {
+    await fetch(`${env.url}/rest/v1/uyeler?auth_user_id=eq.${user.id}`, { method: 'DELETE', headers: adminHeaders });
+    await adminApi('DELETE', `users/${user.id}`);
+  });
+  const linkHash = async type => {
+    const link = await adminApi('POST', 'generate_link', { type, email: user.email });
+    const response = await fetch(link.action_link, { redirect: 'manual' });
+    const hash = new URL(response.headers.get('location')).hash;
+    expect(hash).toContain('access_token=');
+    return hash;
+  };
+  const openLink = async page => {
+    await page.goto(`/?reset=1${await linkHash('recovery')}`);
+    await expect(page.locator('#modal-new-password')).toBeVisible({ timeout: 15000 });
+  };
+  const save = async (page, first, second) => {
+    await page.locator('#new-password').fill(first);
+    await page.locator('#new-password-repeat').fill(second);
+    await page.locator('#modal-new-password button[type="submit"]').click();
+  };
+
+  test('the form explains mistakes, saves the password, confirms it and asks for a login with it', async ({ page, problems }) => {
+    await openLink(page);
+    await expectSignedOut(page); // the link must not open the portal behind the form
+    await expect(page.locator('#sync-status')).toBeHidden(); // it would cover the last button on a phone
+    await expect(page.locator('#new-password')).toHaveAttribute('type', 'password');
+    await page.locator('#new-password-show').click();
+    await expect(page.locator('#new-password')).toHaveAttribute('type', 'text');
+    await expect(page.locator('#new-password-repeat')).toHaveAttribute('type', 'text');
+
+    await save(page, 'kisa', 'kisa');
+    await expect(page.locator('#new-password-error')).toHaveText('Yeni şifre en az 8 karakter olmalıdır.');
+    await save(page, 'Yeni-Parola-456', 'Yeni-Parola-457');
+    await expect(page.locator('#new-password-error')).toHaveText('Şifreler aynı değil. Lütfen tekrar yazın.');
+
+    // A reload in the middle keeps asking for the password instead of opening the portal.
+    await page.reload();
+    await expect(page.locator('#modal-new-password')).toBeVisible({ timeout: 15000 });
+    await expectSignedOut(page);
+
+    await save(page, 'Yeni-Parola-456', 'Yeni-Parola-456');
+    await expect(page.locator('.toast-success')).toHaveText('Şifreniz güncellendi.', { timeout: 15000 });
+    await expect(page.locator('#modal-new-password')).toBeHidden();
+    await expect(page.locator('#modal-auth')).toBeVisible();
+    await expect(page.locator('#modal-auth .auth-copy')).toHaveText('Şifreniz güncellendi. Yeni şifrenizle giriş yapın.');
+    expect(new URL(page.url()).search).toBe('');
+    await expectSignedOut(page);
+
+    await expect(signIn(user.email, 'Eski-Parola-123')).rejects.toThrow('login failed');
+    await page.locator('#auth-email').fill(user.email);
+    await page.locator('#auth-password').fill('Yeni-Parola-456');
+    await page.locator('#modal-auth button[type="submit"]').click();
+    await expect(page.locator('body')).toHaveClass(/member-portal-active/, { timeout: 15000 });
+    expect(problems).toEqual([]);
+  });
+
+  test('the old password is refused as the new one, in Turkish', async ({ page }) => {
+    await openLink(page);
+    await save(page, 'Eski-Parola-123', 'Eski-Parola-123');
+    await expect(page.locator('#new-password-error')).toHaveText('Yeni şifre eskisinden farklı olmalıdır.', { timeout: 15000 });
+  });
+
+  test('a login link (same address format as the sign-up confirmation) opens the portal and stays in the app', async ({ page }) => {
+    await page.goto(`/${await linkHash('magiclink')}`);
+    await expect(page.locator('body')).toHaveClass(/member-portal-active/, { timeout: 15000 });
+    await page.waitForTimeout(1500); // the old fault left the app shortly after opening it
+    await expect(page.locator('body')).toHaveClass(/member-portal-active/);
+    expect(new URL(page.url()).hash).not.toContain('access_token');
+  });
+
+  test('a used or expired link says so on the login form', async ({ page }) => {
+    await page.goto('/?reset=1#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired');
+    await expect(page.locator('#modal-auth')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('#auth-error')).toHaveText('Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.');
+    await expect(page.locator('#modal-new-password')).toBeHidden();
+    expect(new URL(page.url()).search).toBe('');
   });
 });
 

@@ -44,9 +44,9 @@
         apply();
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.132">
-    <script src="vendor/supabase.js?v=1.3.132"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.132"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.133">
+    <script src="vendor/supabase.js?v=1.3.133"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.133"></script>
     </head>
 
     <body class="dark-theme">
@@ -88,6 +88,20 @@
             <p id="auth-signup-copy" class="auth-signup-copy" hidden>
                 Kayıt sonrası e-posta doğrulaması istenebilir.
             </p>
+        </div>
+        <div id="modal-new-password" class="splash-auth-panel" aria-hidden="true">
+            <h2>Yeni Şifre Belirle</h2>
+            <p class="auth-copy">En az 8 karakterden oluşan yeni bir şifre girin.</p>
+            <form onsubmit="window.saveNewPassword(event)">
+                <label for="new-password">Yeni şifre</label>
+                <input id="new-password" type="password" autocomplete="new-password" required>
+                <label for="new-password-repeat">Yeni şifre (tekrar)</label>
+                <input id="new-password-repeat" type="password" autocomplete="new-password" required>
+                <p id="new-password-error" class="auth-error" role="alert"></p>
+                <button class="btn-primary" type="submit">Şifreyi Kaydet</button>
+            </form>
+            <button id="new-password-show" class="auth-secondary" type="button"
+                onclick="window.toggleNewPasswordVisibility()">Şifreyi Göster</button>
         </div>
     </section>
     <section id="member-portal" class="member-portal" hidden>
@@ -1013,9 +1027,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.132"></script>
-    <script src="exercise-domain.js?v=1.3.132"></script>
-    <script src="script.js?v=1.3.132"></script>
+    <script src="data-service.js?v=1.3.133"></script>
+    <script src="exercise-domain.js?v=1.3.133"></script>
+    <script src="script.js?v=1.3.133"></script>
 </body>
 
 </html>

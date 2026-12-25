@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.132';
+    const APP_VERSION = '1.3.133';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -168,10 +168,61 @@
             showAuthError('Şifre sıfırlama bağlantısı gönderilemedi.');
         }
     };
+    // Set by the link in the reset e-mail. Read before createClient(), which removes the link's tokens from the address.
+    let recoveryPending = new URLSearchParams(window.location.search).has('reset') || window.location.hash.includes('type=recovery');
+    const openedFromEmailLink = /[#&](access_token|error)=/.test(window.location.hash);
+    const finishRecovery = () => {
+        recoveryPending = false;
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+    };
+    window.toggleNewPasswordVisibility = () => {
+        const inputs = [document.getElementById('new-password'), document.getElementById('new-password-repeat')];
+        const show = inputs[0].type === 'password';
+        inputs.forEach(input => { input.type = show ? 'text' : 'password'; });
+        document.getElementById('new-password-show').textContent = show ? 'Şifreyi Gizle' : 'Şifreyi Göster';
+    };
+    window.saveNewPassword = async (event) => {
+        event.preventDefault();
+        const form = event.target;
+        const errorElement = document.getElementById('new-password-error');
+        const submitButton = form.querySelector('button[type="submit"]');
+        const password = document.getElementById('new-password').value;
+        errorElement.textContent = '';
+        if (password.length < 8) {
+            errorElement.textContent = 'Yeni şifre en az 8 karakter olmalıdır.';
+            return;
+        }
+        if (password !== document.getElementById('new-password-repeat').value) {
+            errorElement.textContent = 'Şifreler aynı değil. Lütfen tekrar yazın.';
+            return;
+        }
+        submitButton.disabled = true;
+        try {
+            const { data, error } = await withAuthTimeout(
+                supabase.auth.updateUser({ password }),
+                'Şifre kaydetme işlemi zaman aşımına uğradı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
+            );
+            if (error) throw error;
+            finishRecovery();
+            form.reset();
+            const { error: signOutError } = await supabase.auth.signOut();
+            if (signOutError) handleError(signOutError, 'Sign out after password update');
+            window.closeModal('modal-new-password');
+            window.enterPortal(data.user?.app_metadata?.role === 'admin' ? 'admin' : 'user');
+            document.querySelector('#modal-auth .auth-copy').textContent = 'Şifreniz güncellendi. Yeni şifrenizle giriş yapın.';
+            showToast('Şifreniz güncellendi.', 'success');
+        } catch (error) {
+            handleError(error, 'Password update');
+            errorElement.textContent = trMessage(error);
+        } finally {
+            submitButton.disabled = false;
+        }
+    };
     const isAdminSession = (session) => session?.user?.app_metadata?.role === 'admin';
     const isMemberSession = (session) => session?.user?.app_metadata?.role === 'user';
     // Turkish text for errors that come from Supabase or the browser (English). Our own plain Error()s are already Turkish.
     const TR_ERRORS = [
+        [/different from the old password/i, 'Yeni şifre eskisinden farklı olmalıdır.'],
         [/invalid login credentials/i, 'E-posta veya şifre hatalı.'],
         [/email not confirmed/i, 'E-posta adresiniz henüz doğrulanmamış.'],
         [/already registered|already been registered/i, 'Bu e-posta adresiyle zaten bir hesap var.'],
@@ -339,21 +390,17 @@
     supabase.auth.onAuthStateChange((event, session) => {
         currentUserId = session?.user?.id || null;
         window.setTimeout(renderSyncPending, 0); // login and logout; deferred so the function below is defined
-        if (event === 'PASSWORD_RECOVERY') {
-            window.setTimeout(async () => {
-                const password = window.prompt('Yeni şifrenizi girin:');
-                if (!password || password.length < 8) {
-                    showAuthError('Yeni şifre en az 8 karakter olmalıdır.');
+        if (event === 'PASSWORD_RECOVERY') recoveryPending = true;
+        // The reset link also signs the person in: ask for the new password instead of opening their panel.
+        if (recoveryPending && ['PASSWORD_RECOVERY', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event)) {
+            window.setTimeout(() => {
+                if (session) {
+                    window.openModal('modal-new-password');
                     return;
                 }
-                const { error } = await supabase.auth.updateUser({ password });
-                if (error) {
-                    handleError(error, 'Password update');
-                    showAuthError('Yeni şifre kaydedilemedi.');
-                    return;
-                }
-                showAuthError('Şifreniz güncellendi. Giriş yapabilirsiniz.');
-                await supabase.auth.signOut();
+                finishRecovery();
+                window.enterPortal('user');
+                showAuthError('Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.');
             }, 0);
             return;
         }
@@ -1786,11 +1833,16 @@
             if (document.body.classList.contains('portal-entered') && state.navHistory.length > 1) { window.goBack(); return true; }
             return false;
         };
-        if (!history.state?.zenBackGuard) arm();
-        window.addEventListener('popstate', () => {
-            if (closeTopLayer()) arm();
-            else history.back();
-        });
+        const start = () => {
+            if (!history.state?.zenBackGuard) arm();
+            window.addEventListener('popstate', () => {
+                if (closeTopLayer()) arm();
+                else history.back();
+            });
+        };
+        // Clearing an e-mail link's tokens from the address also fires popstate: listening before that would leave the app.
+        if (openedFromEmailLink) supabase.auth.getSession().catch(error => handleError(error, 'E-mail link session')).then(() => window.setTimeout(start, 0));
+        else start();
     })();
 
     window.tab = (id) => {

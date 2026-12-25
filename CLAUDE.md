@@ -40,6 +40,7 @@ A Turkish-language progressive web app (PWA) for fitness and karate trainers. Tr
 | `exercise-domain.js` | Exercise and workout domain logic |
 | `sw.js`, `manifest.webmanifest` | Service worker and PWA manifest |
 | `supabase/functions/send-schedule-reminders/` | Edge Function for reminders. Not deployed by CI: deploy with the Supabase CLI and `--no-verify-jwt` (see `docs/local-setup.md`) |
+| `supabase/templates/` | Turkish login emails. Not deployed by CI: copy into the Supabase dashboard (see `docs/email.md`) |
 | `.supabase/migrate*.js` | Legacy migration scripts, run by CI against production. `migrate_auth.js` fails the deploy if any RLS policy allows anonymous or unconditional access. Each script is one transaction; `migrate_auth.js` also fails on any policy it did not create. |
 | `types/` | Type-check config (`npm run typecheck`, run in CI). Not shipped. |
 | `scripts/backup.js`, `docs/` | Local backup script and its guide |
