@@ -254,6 +254,35 @@ async function migrate() {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
+      -- Clients who do not want the weekly summary e-mail. Written by the weekly-summary function; only trainers can see it.
+      CREATE TABLE IF NOT EXISTS weekly_email_optouts (
+        member_id BIGINT PRIMARY KEY REFERENCES uyeler(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      -- Members-only sign-up. Written by the membership function only; the trainer reads them in the panel.
+      CREATE TABLE IF NOT EXISTS uyelik_basvurulari (
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        ad_soyad TEXT NOT NULL CHECK (char_length(ad_soyad) BETWEEN 2 AND 100),
+        email TEXT NOT NULL CHECK (char_length(email) <= 254),
+        telefon TEXT CHECK (char_length(telefon) <= 20),
+        durum TEXT NOT NULL DEFAULT 'bekliyor' CHECK (durum IN ('bekliyor', 'onaylandi', 'reddedildi')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        karar_tarihi TIMESTAMPTZ
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uyelik_basvurulari_bekleyen ON uyelik_basvurulari (lower(email)) WHERE durum = 'bekliyor';
+      ALTER TABLE uyelik_basvurulari ENABLE ROW LEVEL SECURITY;
+
+      -- The trainer's own devices, told about new applications.
+      CREATE TABLE IF NOT EXISTS admin_push_subscriptions (
+        endpoint TEXT PRIMARY KEY,
+        user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE admin_push_subscriptions ENABLE ROW LEVEL SECURITY;
+
       CREATE TABLE IF NOT EXISTS push_reminder_deliveries (
         id BIGINT PRIMARY KEY,
         subscription_id BIGINT NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,

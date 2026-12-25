@@ -260,3 +260,56 @@ test('lastWorkout: latest tarih, tie goes to the highest id, empty gives null', 
   assert.equal(d.lastWorkout(rows).id, 9);
   assert.equal(d.lastWorkout([]), null);
 });
+
+// 2026-12-25 is a Friday (day 5).
+const summaryAt = (time, data) => plain(d.todaySummary(data, new Date(`2026-12-25T${time}:00+03:00`)));
+
+test('todaySummary: the next session is today until it ends, then the next one in the week', () => {
+  const friday = { id: 1, day_of_week: 5, start_time: '09:00:00', end_time: '10:30:00' };
+  const monday = { id: 2, day_of_week: 1, start_time: '10:30:00', end_time: '12:00:00' };
+  const at = (time, schedules) => { const { next } = summaryAt(time, { schedules }); return next && [next.schedule.id, next.date, next.daysAhead]; };
+  assert.deepEqual(at('08:00', [monday, friday]), [1, '2026-12-25', 0]);
+  assert.deepEqual(at('10:29', [monday, friday]), [1, '2026-12-25', 0]);
+  assert.deepEqual(at('10:30', [monday, friday]), [2, '2026-12-28', 3]);
+  assert.deepEqual(at('10:30', [friday]), [1, '2027-01-01', 7]); // only one session a week: over the year end
+  assert.equal(at('08:00', []), null);
+});
+
+test('todaySummary: trained days count each day of this week once', () => {
+  const data = {
+    sessions: [
+      { status: 'completed', started_at: '2026-12-25T06:00:00Z' }, { status: 'completed', started_at: '2026-12-25T15:00:00Z' },
+      { status: 'active', started_at: '2026-12-24T06:00:00Z' }, { status: 'completed', started_at: '2026-12-20T10:00:00Z' } // Sunday: last week
+    ],
+    completions: [{ completed: true, completion_date: '2026-12-21' }, { completed: false, completion_date: '2026-12-22' }]
+  };
+  const { trainedDays, trainedToday } = summaryAt('20:00', data);
+  assert.deepEqual([trainedDays, trainedToday], [2, true]);
+  assert.equal(summaryAt('20:00', {}).trainedDays, 0);
+});
+
+test('todaySummary: weight uses the two latest measurements that have one', () => {
+  const rows = [{ tarih: '2026-11-01', weight: '80' }, { tarih: '2026-12-20', weight: '' }, { tarih: '2026-12-01', weight: '78,5' }];
+  const { weight, weightChange } = summaryAt('08:00', { measurements: rows });
+  assert.deepEqual([weight, weightChange], [78.5, -1.5]);
+  assert.deepEqual([summaryAt('08:00', { measurements: rows.slice(0, 1) }).weightChange, summaryAt('08:00', {}).weight], [null, null]);
+});
+
+test('ageOn: whole years, birthday today counts, impossible dates give null', () => {
+  const now = new Date(2026, 11, 25);
+  const age = date => d.ageOn(date, now);
+  assert.deepEqual([age('1990-12-25'), age('1990-12-26'), age('1990-05-17'), age('2026-12-25')], [36, 35, 36, 0]);
+  assert.deepEqual([age('2026-12-26'), age('1890-01-01'), age(''), age(null), age('abc')], [null, null, null, null, null]);
+});
+
+test('assessmentSummary: each branch becomes one line; a "no" branch says Yok', () => {
+  const plain = d.assessmentSummary({ hedef: 'Kilo vermek', hedef_kilo: '65', hedef_sure: '3-6 ay', saglik_durumu: 'Hayır', beslenme_durumu: 'Hayır',
+    spor_deneyimi: 'Hiç yapmadım', baslangic_endiseleri: ['Sakatlanmak', 'Motivasyonumu korumak'], beklentiler: 'Düzenli olmak' });
+  assert.deepEqual({ ...plain }, { health: 'Yok', allergies: 'Yok', sport: 'Hiç yapmadım · Endişeler: Sakatlanmak, Motivasyonumu korumak',
+    goal: 'Kilo vermek · Hedef 65 kg · 3-6 ay · Düzenli olmak' });
+  const karate = d.assessmentSummary({ hedef: 'Karate', karate_deneyimi: '1-3 yıl', karate_kusagi: 'Yeşil', saglik_durumu: 'Evet', saglik_bolgesi: ['Diz', 'Bel'],
+    saglik_gecmisi: 'Menisküs', doktor_kisitlamasi: 'Zıplama', ilaclar: 'Yok', beslenme_durumu: 'Evet', beslenme_turu: ['Glutensiz'], alerjiler: 'Fıstık',
+    spor_deneyimi: 'Düzenli', spor_gecmisi: 'Koşu', beklentiler: 'Kuşak sınavı' });
+  assert.deepEqual({ ...karate }, { health: 'Diz, Bel · Menisküs · Doktor kısıtlaması: Zıplama · İlaç: Yok', allergies: 'Glutensiz · Fıstık', sport: 'Düzenli · Koşu',
+    goal: 'Karate · Deneyim: 1-3 yıl · Yeşil kuşak · Kuşak sınavı' });
+});

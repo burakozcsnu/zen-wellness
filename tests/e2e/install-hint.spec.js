@@ -38,3 +38,22 @@ test('no hint when the app is installed (standalone)', async ({ page }) => {
   await expect(page.locator('#brand-splash')).toBeHidden({ timeout: 20000 });
   await expect(page.locator('#ios-hint')).toHaveCount(0);
 });
+
+test('from the website (?kur): the steps show before login, and Android gets an install button', async ({ page }, testInfo) => {
+  await page.goto('/?kur');
+  const hint = page.locator('#ios-hint');
+  await expect(hint).toContainText(testInfo.project.name === 'desktop' ? 'tarayıcı menüsünü' : 'Paylaş simgesine');
+  if (testInfo.project.name !== 'desktop') {
+    await hint.getByRole('button', { name: 'Tamam' }).click(); // really on top of the login screen
+    await expect(hint).toHaveCount(0);
+    return;
+  }
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt', { cancelable: true });
+    event.prompt = () => { window.prompted = true; };
+    window.dispatchEvent(event);
+  });
+  await hint.getByRole('button', { name: 'Yükle' }).click();
+  expect(await page.evaluate(() => window.prompted)).toBe(true);
+  await expect(hint).toHaveCount(0);
+});

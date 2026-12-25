@@ -124,7 +124,7 @@ test('close buttons stay below the status bar (notch 59px)', async ({ page }, te
   await page.evaluate(() => window.closeModal('modal-undo-log'));
   if (await page.locator('.mobile-logo').isVisible()) await page.locator('.mobile-logo').click();
   await page.getByRole('button', { name: /Çıkış Yap/ }).first().click();
-  await expect(page.locator('#brand-splash')).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('body')).not.toHaveClass(/portal-entered/, { timeout: 10000 }); // the splash alone may still be fading out from the login
   await login(page, 'user', env.clientEmail, env.clientPassword);
   await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
   await page.evaluate(() => { document.getElementById('member-session').hidden = false; });

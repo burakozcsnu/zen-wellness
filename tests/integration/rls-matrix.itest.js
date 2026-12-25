@@ -207,4 +207,67 @@ describe('RLS permissions matrix (test database)', () => {
       });
     });
   }
+
+  it('weekly e-mail opt-outs: clients and anonymous visitors can neither read nor write them', async () => {
+    try {
+      assert.equal((await call(admin, 'POST', 'weekly_email_optouts', { body: { member_id: memberB } })).status, 201);
+      for (const token of [clientA, clientB, env.publishableKey]) {
+        assert.equal((await call(token, 'GET', 'weekly_email_optouts', { query: '?select=member_id' })).rows.length, 0);
+        assert.ok((await call(token, 'POST', 'weekly_email_optouts', { body: { member_id: memberA } })).status >= 400);
+        assert.equal((await call(token, 'DELETE', 'weekly_email_optouts', { query: `?member_id=eq.${memberB}` })).rows.length, 0);
+      }
+    } finally {
+      await call(admin, 'DELETE', 'weekly_email_optouts', { query: `?member_id=in.(${memberA},${memberB})` });
+    }
+  });
+
+  it('membership applications and trainer devices: nobody but the trainer reads them, and applications are never written directly', async () => {
+    const adminId = JSON.parse(Buffer.from(admin.split('.')[1], 'base64url')).sub;
+    const endpoint = `https://push.example/${uid()}`;
+    const device = { endpoint, user_id: adminId, p256dh: 'x', auth: 'x' };
+    try {
+      assert.equal((await call(admin, 'POST', 'admin_push_subscriptions', { body: device })).status, 201);
+      assert.equal((await call(admin, 'GET', 'uyelik_basvurulari', { query: '?select=id&limit=1' })).status, 200);
+      assert.ok((await call(admin, 'POST', 'uyelik_basvurulari', { body: { ad_soyad: 'Aday', email: 'a@example.com' } })).status >= 400);
+      for (const token of [clientA, null]) {
+        for (const table of ['uyelik_basvurulari', 'admin_push_subscriptions']) assert.equal((await call(token, 'GET', table, { query: '?select=*' })).rows.length, 0);
+        assert.ok((await call(token, 'POST', 'uyelik_basvurulari', { body: { ad_soyad: 'Aday', email: 'a@example.com' } })).status >= 400);
+        assert.ok((await call(token, 'POST', 'admin_push_subscriptions', { body: { ...device, endpoint: `${endpoint}x` } })).status >= 400);
+      }
+    } finally {
+      await call(admin, 'DELETE', 'admin_push_subscriptions', { query: `?endpoint=eq.${encodeURIComponent(endpoint)}` });
+    }
+  });
+
+  it('profile photos: a client may only add and delete a profil_*.jpg in their own folder; only they and the trainer can read it', async () => {
+    const storage = (token, method, path, options = {}) => fetch(`${env.url}/storage/v1/object/${path}`, {
+      method, headers: { apikey: env.publishableKey, Authorization: `Bearer ${token}`, ...options.headers }, body: options.body
+    });
+    const upload = (token, path, headers = {}) => storage(token, 'POST', `dokumanlar/${path}`, { body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), headers: { 'Content-Type': 'image/jpeg', ...headers } });
+    const own = `${memberA}/profil_${uid()}.jpg`;
+    const refused = [`${memberB}/profil_${uid()}.jpg`, `${memberA}/rapor_${uid()}.jpg`, `${memberA}/profil_${uid()}.html`, `${memberA}/alt/profil_${uid()}.jpg`];
+    try {
+      assert.equal((await upload(clientA, own)).status, 200);
+      for (const [index, path] of refused.entries()) assert.ok((await upload(clientA, path)).status >= 400, `forbidden upload ${index} was accepted`);
+      assert.ok((await upload(env.publishableKey, `${memberA}/profil_${uid()}.jpg`)).status >= 400, 'anonymous upload was accepted');
+      assert.ok((await upload(clientA, own, { 'x-upsert': 'true' })).status >= 400, 'a client replaced a stored photo');
+      const read = async token => (await storage(token, 'GET', `authenticated/dokumanlar/${own}?fresh=${uid()}`)).status; // the CDN keeps a deleted file at the same address
+      assert.equal(await read(clientA), 200);
+      assert.equal(await read(admin), 200);
+      assert.ok(await read(clientB) >= 400, 'another client read the photo');
+      assert.ok(await read(env.publishableKey) >= 400, 'an anonymous visitor read the photo');
+      const remove = (token, path) => storage(token, 'DELETE', 'dokumanlar', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [path] }) });
+      await remove(clientB, own);
+      assert.equal(await read(admin), 200, "another client deleted the photo");
+      await remove(clientA, own);
+      assert.ok(await read(admin) >= 400, 'the client could not delete their own photo');
+      const report = `${memberA}/rapor_${uid()}.jpg`;
+      refused.push(report);
+      assert.equal((await upload(admin, report)).status, 200);
+      await remove(clientA, report);
+      assert.equal((await storage(admin, 'GET', `authenticated/dokumanlar/${report}`)).status, 200, "a client deleted a trainer's file");
+    } finally {
+      await storage(admin, 'DELETE', 'dokumanlar', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [own, ...refused] }) });
+    }
+  });
 });

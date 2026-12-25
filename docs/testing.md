@@ -53,6 +53,14 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Browser: load time, slow phone, long history, memory leak (typical and extreme data) | `frontend.spec.js` | passing |
 | Paged loader: all pages, stable order, member filter, errors | `tests/fetch-all.test.js` | passing |
 
+| Onboarding decision tree: karate and health branches asked, others skipped; optional photo stored privately; trainer sees health warnings and photo; age and summary texts | `wizard.spec.js`, `exercise-domain.test.js` | unit tests passing; browser test written, first run pending |
+| Profile photo files: a client adds and deletes only `profil_*.jpg` in their own folder; anonymous and other clients get nothing | `rls-matrix.itest.js` | written, first run pending |
+| Website download button shows iPhone, Android, in-app-browser or computer steps; contact link; no sideways scrolling | `website.spec.js` | passing |
+| App opened from the website (`?kur`): install card above the login screen, "Yükle" uses the browser's install window | `install-hint.spec.js` | passing |
+| Weekly e-mail: right week, days counted once, no health data, cron secret, signed unsubscribe (opening the link changes nothing), one failure does not stop the rest | `weekly-summary.test.js`, `website.spec.js` | passing with stand-ins; not yet run on a real project |
+| `weekly_email_optouts`: anonymous and clients get nothing | `rls-matrix.itest.js` | written, first run pending |
+| Members-only sign-up: application, trainer told, approve / reject / invite again, only the trainer decides, invitation link, first password, questionnaire; expired link; floods and bots stopped | `membership.spec.js`, `membership.test.js`, `rls-matrix.itest.js` | passing on the test project (deploy the functions first: `npm run test:functions:deploy`); the invitation mail itself is not sent in tests |
+| Photo after onboarding: client and trainer add, replace, remove; old files deleted; photos on client cards | `wizard.spec.js` | passing |
 | Consent wizard: consent first, cannot skip, nothing saved without it, receipt row + file, trainer sees it, client sees it in Belgeler | `wizard.spec.js` | passing (needs the consent code from `feature/health-ready-ui`) |
 | Trainer adds a client, a measurement, a document through the forms; each checked in the database | `trainer-writes.spec.js` | passing |
 | Reminder Edge Function: secret required, 1-day and 1-hour reminders sent once, nothing when not due, dead endpoint survived, schedule-change notification | `reminders.itest.js` | passing (needs `npm run test:functions:deploy` once; skips with a message if not deployed) |
@@ -60,6 +68,8 @@ Every feature gets a row in the table below with the test that proves it. A feat
 
 | Libraries are self-hosted: vendor files byte-identical to the npm releases, no request to any host but the app and Supabase | `vendor.test.js`, `self-hosted.spec.js` | passing locally |
 | Release check: a changed shell file needs an APP_VERSION bump and matching `?v=` / SHELL_VERSION (CI, pull requests) | `version-bump.test.js`, `scripts/check-version-bump.js` | passing locally |
+| Client home "Bugün": due workout (never a future one), next session with attendance saved, week and weight summary | `client-actions.spec.js`, `exercise-domain.test.js` | written, first run pending |
+| Contact e-mail link on the login form and the client home | `client-actions.spec.js` | written, first run pending |
 | Client ticks exercises (and unticks), confirms/declines a session, notification opt-in answers without crashing | `client-actions.spec.js` | passing |
 | Trainer: weekly session create + delete (client is notified), edit a client, delete a measurement, delete a document (row + file), delete a client completely (real counts in the confirmation, cascade, files) | `trainer-forms.spec.js` | passing |
 | Trainer builds a workout (every set stored) and a diet plan from the food library; the client sees the workout | `trainer-programs.spec.js` | passing |
@@ -155,7 +165,7 @@ Fixed in 1.3.120 (owner approved the Turkish text change):
 6. **Global search crashed for everybody** when any client had no branch (`brans` empty). Fix: search tolerates empty names and branches.
 7. **"Geri Al" (undo) said "successfully undone" even when the database refused.** Fix: each undo step is checked, and a failure is reported.
 
-Design notes, not bugs: other profile tabs stay locked until the client has a measurement this month; the sign-up form has no name field (the onboarding wizard asks for it).
+Design notes, not bugs: other profile tabs stay locked until the client has a measurement this month; the membership application asks only for name, e-mail and phone (the onboarding wizard asks for the rest).
 
 ## What cannot be automated
 

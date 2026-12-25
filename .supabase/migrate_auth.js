@@ -26,6 +26,7 @@ const tables = [
   'weekly_program_schedule',
   'push_subscriptions',
   'rest_alerts',
+  'weekly_email_optouts',
   'push_reminder_deliveries',
   'schedule_notifications',
   'schedule_attendance',
@@ -421,6 +422,65 @@ async function migrate() {
       );
     `);
 
+    // Profile photos: a client may ADD and DELETE profil_* pictures directly inside their own folder (no overwriting).
+    // Reading follows dokumanlar_storage_member_read: the client's own folder, and trainers.
+    await createPolicies(`
+      DROP POLICY IF EXISTS "dokumanlar_storage_member_photo_insert" ON storage.objects;
+      CREATE POLICY "dokumanlar_storage_member_photo_insert"
+      ON storage.objects
+      FOR INSERT
+      TO authenticated
+      WITH CHECK (
+        bucket_id = 'dokumanlar'
+        AND array_length(storage.foldername(name), 1) = 1
+        AND starts_with(storage.filename(name), 'profil_')
+        AND storage.extension(name) = 'jpg'
+        AND EXISTS (
+          SELECT 1 FROM public.uyeler u
+          WHERE u.auth_user_id = auth.uid()
+            AND u.id::text = (storage.foldername(name))[1]
+        )
+      );
+    `);
+
+    await createPolicies(`
+      DROP POLICY IF EXISTS "dokumanlar_storage_member_photo_delete" ON storage.objects;
+      CREATE POLICY "dokumanlar_storage_member_photo_delete"
+      ON storage.objects
+      FOR DELETE
+      TO authenticated
+      USING (
+        bucket_id = 'dokumanlar'
+        AND array_length(storage.foldername(name), 1) = 1
+        AND starts_with(storage.filename(name), 'profil_')
+        AND EXISTS (
+          SELECT 1 FROM public.uyeler u
+          WHERE u.auth_user_id = auth.uid()
+            AND u.id::text = (storage.foldername(name))[1]
+        )
+      );
+    `);
+
+    // Membership applications: the trainer may read them; only the membership function (service key) writes.
+    await createPolicies(`
+      ALTER TABLE uyelik_basvurulari ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS "uyelik_basvurulari_admin_read" ON uyelik_basvurulari;
+      CREATE POLICY "uyelik_basvurulari_admin_read"
+      ON uyelik_basvurulari
+      FOR SELECT
+      TO authenticated
+      USING ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin');
+
+      ALTER TABLE admin_push_subscriptions ENABLE ROW LEVEL SECURITY;
+      DROP POLICY IF EXISTS "admin_push_subscriptions_own" ON admin_push_subscriptions;
+      CREATE POLICY "admin_push_subscriptions_own"
+      ON admin_push_subscriptions
+      FOR ALL
+      TO authenticated
+      USING ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin' AND user_id = auth.uid())
+      WITH CHECK ((auth.jwt() -> 'app_metadata' ->> 'role') = 'admin' AND user_id = auth.uid());
+    `);
+
     // Live sync: the trainer view listens for changes on these tables (REALTIME_TABLES in script.js).
     // Realtime still applies RLS, so users only receive rows they may read. Additive and re-runnable.
     await client.query(`
@@ -433,7 +493,7 @@ async function migrate() {
         FOREACH t IN ARRAY ARRAY['uyeler','programlar','olcumler','antrenmanlar','dokumanlar',
                                  'weekly_program_schedule','master_egzersizler','master_besinler',
                                  'beslenme_planlari','device_connections','health_metrics','workout_sessions',
-                                 'workout_session_steps'] LOOP
+                                 'workout_session_steps','uyelik_basvurulari'] LOOP
           IF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = t)
              AND NOT EXISTS (SELECT 1 FROM pg_publication_tables
                              WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN

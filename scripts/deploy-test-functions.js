@@ -1,4 +1,4 @@
-// Deploys the reminder and rest-alert Edge Functions (plus a fake push service) to the TEST project, with throwaway keys.
+// Deploys the reminder, rest-alert and membership Edge Functions (plus a fake push service) to the TEST project, with throwaway keys.
 // Usage: node scripts/deploy-test-functions.js    (needs .env.test and a logged-in Supabase CLI; never touches production)
 const crypto = require('crypto');
 const fs = require('fs');
@@ -34,6 +34,7 @@ try {
   fs.copyFileSync(path.join(root, 'supabase', 'functions', 'send-schedule-reminders', 'index.ts'), path.join(functions, 'send-schedule-reminders', 'index.ts'));
   fs.mkdirSync(path.join(functions, 'rest-alert'), { recursive: true });
   fs.copyFileSync(path.join(root, 'supabase', 'functions', 'rest-alert', 'index.ts'), path.join(functions, 'rest-alert', 'index.ts'));
+  fs.cpSync(path.join(root, 'supabase', 'functions', 'membership'), path.join(functions, 'membership'), { recursive: true });
   fs.copyFileSync(path.join(root, 'tests', 'fixtures', 'fake-push', 'index.ts'), path.join(functions, 'fake-push', 'index.ts'));
   fs.writeFileSync(path.join(work, 'supabase', 'config.toml'), 'project_id = "zen-test"\n');
   const envFile = path.join(work, 'secrets.env');
@@ -42,7 +43,11 @@ try {
     `VAPID_PUBLIC_KEY=${b64url(ecdh.getPublicKey())}`,
     `VAPID_PRIVATE_KEY=${b64url(ecdh.getPrivateKey())}`,
     'VAPID_SUBJECT=mailto:test@example.com',
-    `CRON_SECRET=${cronSecret}`
+    `CRON_SECRET=${cronSecret}`,
+    // Not a real key: the test project must never send mail.
+    'RESEND_API_KEY=test',
+    'FORWARD_FROM=test@example.com',
+    'FORWARD_TO=test@example.com'
   ].join('\n'));
 
   const cli = (...args) => {
@@ -51,7 +56,7 @@ try {
   };
   console.log('Setting test function secrets...');
   cli('secrets', 'set', '--env-file', envFile);
-  for (const name of ['send-schedule-reminders', 'rest-alert', 'fake-push']) {
+  for (const name of ['send-schedule-reminders', 'rest-alert', 'membership', 'fake-push']) {
     console.log(`Deploying ${name} to the test project...`);
     cli('functions', 'deploy', name, '--use-api', '--no-verify-jwt', '--workdir', work);
   }

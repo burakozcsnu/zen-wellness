@@ -263,6 +263,56 @@
         return (byDate || byId) > 0 ? row : best;
     }, null);
 
+    // What the client's "Bugün" screen shows: the next weekly session, the days trained this week and the weight trend.
+    const todaySummary = ({ schedules, sessions, completions, measurements }, now = new Date()) => {
+        const today = localDate(now);
+        const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+        const weekday = now.getDay() || 7;
+        const next = (schedules || []).map(schedule => {
+            const daysAhead = (Number(schedule.day_of_week) - weekday + 7) % 7;
+            // A session stays "today" until it ends; after that its next date is a week away.
+            const over = daysAhead === 0 && String(schedule.end_time || schedule.start_time).slice(0, 5) <= time;
+            return { schedule, daysAhead: over ? 7 : daysAhead };
+        }).sort((a, b) => a.daysAhead - b.daysAhead || a.schedule.start_time.localeCompare(b.schedule.start_time))[0];
+        const trained = new Set([
+            ...(sessions || []).filter(row => row.status === 'completed').map(row => localDate(row.started_at)),
+            ...(completions || []).filter(row => row.completed).map(row => String(row.completion_date).slice(0, 10))
+        ].filter(date => date && date >= weekStartOf(today) && date <= today));
+        const weights = (measurements || []).map(row => ({ date: String(row.tarih), value: parseNumber(row.weight) }))
+            .filter(row => row.value !== null).sort((a, b) => b.date.localeCompare(a.date));
+        return {
+            next: next ? { ...next, date: addDays(today, next.daysAhead) } : null,
+            trainedDays: trained.size,
+            trainedToday: trained.has(today),
+            weight: weights[0]?.value ?? null,
+            weightChange: weights.length > 1 ? weights[0].value - weights[1].value : null
+        };
+    };
+
+    // Whole years since a birth date (YYYY-MM-DD); null if it is missing, invalid, in the future or not a possible age.
+    const ageOn = (birthDate, now = new Date()) => {
+        const [year, month, day] = String(birthDate || '').slice(0, 10).split('-').map(Number);
+        if (!year || !month || !day) return null;
+        const hadBirthday = now.getMonth() + 1 > month || (now.getMonth() + 1 === month && now.getDate() >= day);
+        const age = now.getFullYear() - year - (hadBirthday ? 0 : 1);
+        return age >= 0 && age <= 120 ? age : null;
+    };
+
+    // The onboarding branches as one readable line per topic, for the client columns the trainer already reads.
+    const assessmentSummary = answers => {
+        const line = (...parts) => parts.flat().filter(Boolean).join(' · ');
+        const list = value => (value || []).join(', ');
+        return {
+            health: answers.saglik_durumu === 'Evet'
+                ? line(list(answers.saglik_bolgesi), answers.saglik_gecmisi, `Doktor kısıtlaması: ${answers.doktor_kisitlamasi}`, `İlaç: ${answers.ilaclar}`) : 'Yok',
+            allergies: answers.beslenme_durumu === 'Evet' ? line(list(answers.beslenme_turu), answers.alerjiler) : 'Yok',
+            sport: line(answers.spor_deneyimi, answers.spor_gecmisi, answers.baslangic_endiseleri && `Endişeler: ${list(answers.baslangic_endiseleri)}`),
+            goal: line(answers.hedef, answers.hedef_kilo && `Hedef ${answers.hedef_kilo} kg`, answers.hedef_sure,
+                answers.karate_deneyimi && `Deneyim: ${answers.karate_deneyimi}`, answers.karate_kusagi && `${answers.karate_kusagi} kuşak`,
+                list(answers.saglik_hedefleri), answers.beklentiler)
+        };
+    };
+
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf };
+        performedSets, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, assessmentSummary };
 })();

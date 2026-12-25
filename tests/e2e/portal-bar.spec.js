@@ -116,10 +116,11 @@ test.describe('client portal bottom bar', () => {
         await page.locator(`[data-portal-tab="${longest.tab}"]`).click();
         expect(longest.height).toBeGreaterThan(480);
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        const last = page.locator('#member-portal-content > :last-child');
+        const last = page.locator('[data-portal-section]:visible').last();
         const bottomOfLast = async () => { const b = await last.boundingBox(); return b.y + b.height; };
         await expect.poll(bottomOfLast).toBeLessThanOrEqual(barBox.y);
-        await last.click({ trial: true, position: { x: 2, y: 2 } }); // fails when something (the bar) would receive the click
+        // A tap on its last line must reach it, not the bar.
+        expect(await last.evaluate(section => { const r = section.getBoundingClientRect(); return section.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)); })).toBe(true);
 
         // One queued change, made the way a client makes it: tick an exercise without a connection.
         await page.locator('[data-portal-tab="workouts"]').click();
@@ -153,5 +154,9 @@ test.describe('client portal bottom bar', () => {
     await open(page);
     await expect(bar(page)).not.toHaveCSS('position', 'fixed');
     await expect(page.locator('[data-portal-tab="overview"] svg')).toBeHidden();
+    const tops = await page.locator('[data-portal-tab]').evaluateAll(tabs => new Set(tabs.map(tab => tab.getBoundingClientRect().top)).size);
+    expect(tops, 'all tabs share one row').toBe(1);
+    const exportBox = await page.getByRole('button', { name: 'Verilerimi Dışa Aktar' }).boundingBox();
+    expect(exportBox.x + exportBox.width, 'the export button is not cut off').toBeLessThanOrEqual(page.viewportSize().width);
   });
 });

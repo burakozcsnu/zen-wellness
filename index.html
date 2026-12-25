@@ -44,9 +44,9 @@
         apply();
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.133">
-    <script src="vendor/supabase.js?v=1.3.133"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.133"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.139">
+    <script src="vendor/supabase.js?v=1.3.139"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.139"></script>
     </head>
 
     <body class="dark-theme">
@@ -74,20 +74,26 @@
                     <label for="auth-name">Ad Soyad</label>
                     <input id="auth-name" type="text" autocomplete="name">
                 </div>
+                <div id="auth-phone-group" hidden>
+                    <label for="auth-phone">Telefon</label>
+                    <input id="auth-phone" type="tel" autocomplete="tel">
+                    <input id="auth-website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
+                </div>
                 <label id="auth-identity-label" for="auth-email">E-posta</label>
                 <input id="auth-email" type="email" autocomplete="username" required>
-                <label for="auth-password">Şifre</label>
+                <label id="auth-password-label" for="auth-password">Şifre</label>
                 <input id="auth-password" type="password" autocomplete="current-password" required>
                 <p id="auth-error" class="auth-error" role="alert"></p>
                 <button class="btn-primary" type="submit">Giriş Yap</button>
             </form>
             <button id="auth-signup-toggle" class="auth-secondary" type="button"
-                onclick="window.toggleMemberSignup()">Kayıt Ol</button>
+                onclick="window.toggleMembershipForm()">Üyelik Başvurusu</button>
             <button id="auth-reset-button" class="auth-secondary" type="button"
                 onclick="window.requestPasswordReset()">Şifremi Unuttum</button>
             <p id="auth-signup-copy" class="auth-signup-copy" hidden>
-                Kayıt sonrası e-posta doğrulaması istenebilir.
+                Uygulama yalnızca üyelerimize açıktır. Bilgileriniz yalnızca başvurunuzu değerlendirmek ve size ulaşmak için kullanılır.
             </p>
+            <p class="auth-contact">Yardım: <a class="contact-email" href="mailto:iletisim@zensinop.live">iletisim@zensinop.live</a></p>
         </div>
         <div id="modal-new-password" class="splash-auth-panel" aria-hidden="true">
             <h2>Yeni Şifre Belirle</h2>
@@ -118,7 +124,7 @@
             <div id="member-portal-status" class="sync-status" role="status" aria-live="polite"></div>
             <nav class="member-portal-tabs" aria-label="Danışan paneli bölümleri">
                 <button type="button" class="active" data-portal-tab="overview"
-                    onclick="window.selectMemberPortalTab('overview')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Özet</button>
+                    onclick="window.selectMemberPortalTab('overview')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Bugün</button>
                 <button type="button" data-portal-tab="schedule"
                     onclick="window.selectMemberPortalTab('schedule')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Programım</button>
                 <button type="button" data-portal-tab="notifications"
@@ -246,6 +252,7 @@
                 <div class="view-header">
                     <h1>Üyeler</h1>
                 </div>
+                <section id="membership-applications" class="membership-applications" aria-labelledby="membership-title" hidden></section>
                 <div id="member-overview" class="member-overview" aria-label="Üye özeti"></div>
                 <div class="member-list-heading">
                     <div>
@@ -318,7 +325,9 @@
                         <span class="eyebrow">DANIŞAN PROFİLİ</span>
                         <h1 id="prof-name">Üye Profili</h1>
                         <p id="prof-meta">Profil detaylarını ve gelişimi yönetin.</p>
+                        <div id="prof-photo" class="prof-photo"></div>
                     </div>
+                    <button class="btn-secondary profile-edit-btn" onclick="window.openActiveAssessment()">Anket detayları</button>
                     <button class="btn-secondary profile-edit-btn" onclick="window.editActiveMember()">Profili düzenle</button>
                 </div>
 
@@ -1027,9 +1036,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.133"></script>
-    <script src="exercise-domain.js?v=1.3.133"></script>
-    <script src="script.js?v=1.3.133"></script>
+    <script src="data-service.js?v=1.3.139"></script>
+    <script src="exercise-domain.js?v=1.3.139"></script>
+    <script src="script.js?v=1.3.139"></script>
 </body>
 
 </html>

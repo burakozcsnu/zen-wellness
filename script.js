@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.133';
+    const APP_VERSION = '1.3.139';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -114,15 +114,13 @@
         }
         if (signup) signup.hidden = false;
         if (reset) reset.hidden = false;
-        const copy = document.getElementById('auth-signup-copy');
-        if (copy) copy.hidden = activeAuthMode !== 'signup';
+        showAuthFields();
     };
     const configureAdminAuthForm = () => {
         const label = document.getElementById('auth-identity-label');
         const input = document.getElementById('auth-email');
         const signup = document.getElementById('auth-signup-toggle');
         const reset = document.getElementById('auth-reset-button');
-        const copy = document.getElementById('auth-signup-copy');
         if (label) label.textContent = 'E-posta';
         if (input) {
             input.type = 'email';
@@ -132,19 +130,27 @@
         }
         if (signup) signup.hidden = true;
         if (reset) reset.hidden = false;
-        if (copy) copy.hidden = true;
+        showAuthFields();
     };
-    window.toggleMemberSignup = () => {
+    // The login form doubles as the membership application: name and phone instead of a password.
+    const showAuthFields = () => {
+        const applying = activeAuthMode === 'apply';
+        for (const id of ['auth-name-group', 'auth-phone-group', 'auth-signup-copy']) document.getElementById(id).hidden = !applying;
+        for (const id of ['auth-password-label', 'auth-password']) document.getElementById(id).hidden = applying;
+        document.getElementById('auth-password').required = !applying;
+        for (const id of ['auth-name', 'auth-phone']) document.getElementById(id).required = applying;
+        document.querySelector('#modal-auth button[type="submit"]').textContent = applying ? 'Başvuruyu Gönder' : 'Giriş Yap';
+        document.getElementById('auth-signup-toggle').textContent = applying ? 'Giriş Yap' : 'Üyelik Başvurusu';
+    };
+    window.toggleMembershipForm = () => {
         if (activeLoginRole !== 'user') return;
-        activeAuthMode = activeAuthMode === 'signup' ? 'login' : 'signup';
-        const title = document.querySelector('#modal-auth h2');
-        const submit = document.querySelector('#modal-auth button[type="submit"]');
-        const toggle = document.getElementById('auth-signup-toggle');
-        const copy = document.getElementById('auth-signup-copy');
-        if (title) title.textContent = activeAuthMode === 'signup' ? 'Danışan Kaydı' : 'Danışan Girişi';
-        if (submit) submit.textContent = activeAuthMode === 'signup' ? 'Kayıt Ol' : 'Giriş Yap';
-        if (toggle) toggle.textContent = activeAuthMode === 'signup' ? 'Giriş Yap' : 'Kayıt Ol';
-        if (copy) copy.hidden = activeAuthMode !== 'signup';
+        activeAuthMode = activeAuthMode === 'apply' ? 'login' : 'apply';
+        const applying = activeAuthMode === 'apply';
+        document.querySelector('#modal-auth h2').textContent = applying ? 'Üyelik Başvurusu' : 'Danışan Girişi';
+        document.querySelector('#modal-auth .auth-copy').textContent = applying
+            ? 'Bilgilerinizi bırakın. Başvurunuz onaylandığında hesabınızı açmanız için size davet göndereceğiz.'
+            : 'Zen Wellness Club gelişim panelinize devam etmek için giriş yapın.';
+        showAuthFields();
         showAuthError('');
     };
     window.requestPasswordReset = async () => {
@@ -170,6 +176,9 @@
     };
     // Set by the link in the reset e-mail. Read before createClient(), which removes the link's tokens from the address.
     let recoveryPending = new URLSearchParams(window.location.search).has('reset') || window.location.hash.includes('type=recovery');
+    // An approved applicant arrives the same way from the invitation e-mail and chooses a first password.
+    const invited = new URLSearchParams(window.location.search).has('davet') || window.location.hash.includes('type=invite');
+    if (invited) recoveryPending = true;
     const openedFromEmailLink = /[#&](access_token|error)=/.test(window.location.hash);
     const finishRecovery = () => {
         recoveryPending = false;
@@ -225,7 +234,6 @@
         [/different from the old password/i, 'Yeni şifre eskisinden farklı olmalıdır.'],
         [/invalid login credentials/i, 'E-posta veya şifre hatalı.'],
         [/email not confirmed/i, 'E-posta adresiniz henüz doğrulanmamış.'],
-        [/already registered|already been registered/i, 'Bu e-posta adresiyle zaten bir hesap var.'],
         [/password should be at least|weak password/i, 'Şifre çok kısa veya zayıf.'],
         [/rate limit|too many requests|over_.*_rate_limit/i, 'Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.'],
         [/failed to fetch|networkerror|network request failed|load failed/i, 'İnternet bağlantısı kurulamadı. Bağlantınızı kontrol edip tekrar deneyin.'],
@@ -243,32 +251,55 @@
         const errorElement = document.getElementById('auth-error');
         if (errorElement) errorElement.textContent = message;
     };
-    // iPhone Safari has no install prompt: explain Add to Home Screen once, never when already installed or on other devices.
-    function showIosInstallHint() {
-        const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
-        if (!isIos || navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches || document.getElementById('ios-hint')) return;
-        try { if (localStorage.getItem('ios_hint_dismissed')) return; } catch { /* storage blocked: show the hint every time */ }
+    const isInstalled = () => navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+    let installPrompt = null; // Android browsers hand over their own install window; iPhone has none
+    // Explains how to add the app to the home screen: once after login, and always when the website's download button sent the visitor (?kur).
+    function showInstallHint(fromWebsite = false) {
+        const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+        if (isInstalled() || (!isIos && !installPrompt && !fromWebsite)) return;
+        try { if (!fromWebsite && localStorage.getItem('ios_hint_dismissed')) return; } catch { /* storage blocked: show the hint every time */ }
+        document.getElementById('ios-hint')?.remove();
         const card = document.createElement('div');
         card.id = 'ios-hint';
         card.className = 'ios-hint';
         card.setAttribute('role', 'status');
         const text = document.createElement('span');
-        text.textContent = 'Uygulamayı ana ekrana ekleyin: Paylaş simgesine, sonra "Ana Ekrana Ekle"ye dokunun.';
-        const ok = document.createElement('button');
-        ok.type = 'button';
-        ok.textContent = 'Tamam';
-        ok.addEventListener('click', () => {
+        text.textContent = isIos ? 'Uygulamayı ana ekrana ekleyin: Paylaş simgesine, sonra "Ana Ekrana Ekle"ye dokunun.'
+            : installPrompt ? 'Uygulamayı ana ekranınıza ekleyin.'
+                : 'Uygulamayı ana ekrana ekleyin: tarayıcı menüsünü (⋮) açın, sonra "Ana ekrana ekle"ye dokunun.';
+        const button = (label, action) => {
+            const element = document.createElement('button');
+            element.type = 'button';
+            element.textContent = label;
+            element.addEventListener('click', action);
+            return element;
+        };
+        card.append(text);
+        if (!isIos && installPrompt) card.append(button('Yükle', () => {
+            const prompt = installPrompt;
+            installPrompt = null; // the browser allows each prompt only once
+            card.remove();
+            prompt.prompt();
+        }));
+        card.append(button('Tamam', () => {
             try { localStorage.setItem('ios_hint_dismissed', '1'); } catch { /* storage blocked: the card only closes */ }
             card.remove();
-        });
-        card.append(text, ok);
+        }));
         document.body.appendChild(card);
     }
+    const fromWebsite = new URLSearchParams(window.location.search).has('kur');
+    window.addEventListener('beforeinstallprompt', event => {
+        event.preventDefault();
+        installPrompt = event;
+        if (fromWebsite || document.body.classList.contains('portal-entered')) showInstallHint(fromWebsite);
+    });
+    window.addEventListener('appinstalled', () => document.getElementById('ios-hint')?.remove());
+    if (fromWebsite) showInstallHint(true);
     const enterAdminPortal = () => {
         state.navHistory = ['members-view'];
         document.body.classList.add('portal-entered');
         document.getElementById('brand-splash')?.classList.add('is-hidden');
-        showIosInstallHint();
+        if (!fromWebsite) showInstallHint();
         init();
     };
     let activeMemberPortalMemberId = null;
@@ -281,7 +312,7 @@
         document.getElementById('app-wrapper')?.setAttribute('hidden', '');
         document.getElementById('member-portal')?.removeAttribute('hidden');
         portalTabTrail = [];
-        showIosInstallHint();
+        if (!fromWebsite) showInstallHint();
         loadMemberPortal();
     };
     const createScheduleNotification = async ({ memberId, scheduleId = null, action, message }) => {
@@ -395,12 +426,14 @@
         if (recoveryPending && ['PASSWORD_RECOVERY', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event)) {
             window.setTimeout(() => {
                 if (session) {
+                    if (invited) document.querySelector('#modal-new-password h2').textContent = 'Şifrenizi Belirleyin';
                     window.openModal('modal-new-password');
                     return;
                 }
                 finishRecovery();
                 window.enterPortal('user');
-                showAuthError('Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.');
+                showAuthError(invited ? 'Davet bağlantısı geçersiz veya süresi dolmuş. Antrenörünüzden yeni bir davet isteyin.'
+                    : 'Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.');
             }, 0);
             return;
         }
@@ -502,34 +535,28 @@
         const submitButton = event.submitter || event.target.querySelector('button[type="submit"]');
         const identity = document.getElementById('auth-email')?.value.trim();
         const password = document.getElementById('auth-password')?.value;
-        const fullName = document.getElementById('auth-name')?.value.trim();
         if (errorElement) errorElement.textContent = '';
         if (submitButton) submitButton.disabled = true;
         try {
-            const authRequest = activeAuthMode === 'signup'
-                ? supabase.auth.signUp({
+            if (activeAuthMode === 'apply') {
+                await membershipRequest({
+                    islem: 'basvur',
+                    ad_soyad: document.getElementById('auth-name').value,
                     email: identity,
-                    password,
-                    options: {
-                        emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
-                        data: { full_name: fullName }
-                    }
-                })
-                : activeLoginRole === 'admin'
-                    ? supabase.auth.signInWithPassword({ email: identity, password })
-                    : supabase.auth.signInWithPassword({ email: identity, password });
-            const { data: authData, error } = await withAuthTimeout(
-                authRequest,
-                activeAuthMode === 'signup'
-                    ? 'Kayıt işlemi zaman aşımına uğradı.'
-                    : 'Giriş işlemi zaman aşımına uğradı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
+                    telefon: document.getElementById('auth-phone').value,
+                    website: document.getElementById('auth-website').value
+                });
+                event.target.reset();
+                window.toggleMembershipForm();
+                showAuthError('Başvurunuz alındı. Onaylandığında hesabınızı açmanız için size e-posta göndereceğiz.');
+                return;
+            }
+            const { error } = await withAuthTimeout(
+                supabase.auth.signInWithPassword({ email: identity, password }),
+                'Giriş işlemi zaman aşımına uğradı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
             );
             if (error) {
                 showAuthError(trMessage(error));
-                return;
-            }
-            if (activeAuthMode === 'signup' && !authData.session) {
-                showAuthError('Kayıt oluşturuldu. E-posta kutunuzu doğrulayın; ardından giriş yapın.');
                 return;
             }
             const { data: sessionData } = await withAuthTimeout(
@@ -608,7 +635,7 @@
         return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
     };
 
-    async function registerMemberPushSubscription(member) {
+    async function getPushSubscription() {
         if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
             throw new Error('Bu tarayıcı gerçek push bildirimlerini desteklemiyor.');
         }
@@ -634,7 +661,11 @@
             userVisibleOnly: true,
             applicationServerKey: serverKey
         });
-        const { endpoint, keys } = subscription.toJSON();
+        return subscription.toJSON();
+    }
+
+    async function registerMemberPushSubscription(member) {
+        const { endpoint, keys } = await getPushSubscription();
         const { error } = await dataService.mutate('push_subscriptions', 'upsert', {
             id: window.TrainerProDataService.newId(),
             member_id: member.id,
@@ -825,6 +856,51 @@
                 </div>`;
             }).join('') : '<span class="member-portal-muted">Seans yok</span>'}</div>`;
         }).join('');
+        const dietTotals = diet => window.safeJSONParse(diet.ogunler, []).reduce((sum, meal) => ({
+            tCal: sum.tCal + (meal.kalori || 0), tPro: sum.tPro + (meal.protein || 0),
+            tCarb: sum.tCarb + (meal.karbonhidrat || 0), tFat: sum.tFat + (meal.yag || 0)
+        }), { tCal: 0, tPro: 0, tCarb: 0, tFat: 0 });
+        const domain = window.TrainerProExerciseDomain;
+        const summary = domain.todaySummary({ schedules, sessions: workoutSessions, completions, measurements });
+        const todayCard = (title, body) => `<article class="member-today-card"><h2>${title}</h2>${body}</article>`;
+        const sessionCard = () => {
+            if (!summary.next) return '<p class="member-portal-muted">Henüz haftalık seans atanmadı.</p>';
+            const { schedule, date, daysAhead } = summary.next;
+            const status = attendanceByKey.get(`${schedule.id}:${date}`);
+            const day = daysAhead === 0 ? 'Bugün' : daysAhead === 1 ? 'Yarın' : getScheduleDayName(schedule.day_of_week);
+            return `<strong class="member-today-main">${day} ${escapePortalText(schedule.start_time.slice(0, 5))}</strong>
+                <span class="member-portal-muted">${escapePortalText(schedule.branch)}${schedule.end_time ? ` · ${escapePortalText(schedule.end_time.slice(0, 5))} bitiş` : ''}</span>
+                ${status === 'declined' ? '<span class="member-portal-muted">Katılmayacağınızı bildirdiniz.</span>' : ''}
+                <button class="btn-secondary" type="button" onclick="window.toggleScheduleAttendance(${schedule.id}, '${date}', '${status === 'attending' ? 'declined' : 'attending'}')">${status === 'attending' ? 'Katılacağım ✓' : 'Katılacağım'}</button>`;
+        };
+        const workoutCard = () => {
+            const active = sortedWorkouts.find(row => activeSessionFor(row.id, workoutSessions));
+            const due = workouts.filter(row => String(row.tarih).slice(0, 10) <= todayDate); // plans can be entered for a later date
+            const workout = active || domain.lastWorkout(due.length ? due : workouts);
+            if (!workout) return '<p class="member-portal-muted">Antrenmanınız hazır olduğunda burada görünecek.</p>';
+            const sets = domain.planSets(workout.setler);
+            const exercises = new Set(sets.map(set => set.exerciseName)).size;
+            return `<strong class="member-today-main">${escapePortalText(workout.sablon || 'Antrenman')}</strong>
+                <span class="member-portal-muted">${exercises} egzersiz · ${sets.length} set</span>
+                ${summary.trainedToday && !active ? '<span class="member-today-done">Bugün antrenman yaptınız ✓</span>' : ''}
+                ${sets.length ? `<button class="btn-primary" type="button" onclick="window.startMemberSession(${workout.id})">${active ? 'Devam Et' : 'Antrenmanı Başlat'}</button>` : ''}`;
+        };
+        const nutritionCard = () => {
+            const diet = sortedDiets[0];
+            if (!diet) return '<p class="member-portal-muted">Beslenme planınız hazır olduğunda burada görünecek.</p>';
+            const { tCal, tPro, tCarb, tFat } = dietTotals(diet);
+            return `<strong class="member-today-main">${tCal.toFixed(0)} kcal</strong>
+                <span class="member-portal-muted">${escapePortalText(diet.plan_adi || 'Beslenme planı')}</span>
+                <span class="member-portal-muted">Protein ${tPro.toFixed(0)} g · Karbonhidrat ${tCarb.toFixed(0)} g · Yağ ${tFat.toFixed(0)} g</span>
+                <button class="btn-secondary" type="button" onclick="window.selectMemberPortalTab('nutrition')">Planı Gör</button>`;
+        };
+        const progressCard = () => {
+            const change = summary.weightChange;
+            const trend = change === null ? '' : change === 0 ? ' · değişmedi' : ` · ${change > 0 ? '+' : '−'}${domain.formatNumber(Math.abs(change))} kg`;
+            return `<strong class="member-today-main">${summary.trainedDays} gün antrenman</strong>
+                <span class="member-portal-muted">${summary.weight === null ? 'Henüz kilo ölçümü yok.' : `Kilo ${domain.formatNumber(summary.weight)} kg${trend}`}</span>
+                <button class="btn-secondary" type="button" onclick="window.selectMemberPortalTab('measurements')">Ölçümleri Gör</button>`;
+        };
         const scheduleById = new Map(sortedSchedules.map(schedule => [String(schedule.id), schedule]));
         const latest = sortedMeasurements[0];
         const metrics = [
@@ -835,11 +911,9 @@
         ];
         const content = document.getElementById('member-portal-content');
         if (!content) return;
-        content.innerHTML = `
-            <section class="member-portal-card member-portal-section" data-portal-section="overview">
-                <p class="member-portal-muted">Hoş geldiniz</p>
-                <h1>${escapePortalText(member.ad_soyad)}</h1>
-                <p class="member-portal-muted">${latest ? `Son ölçüm: ${escapePortalText(latest.tarih)}` : 'Henüz ölçüm kaydı bulunmuyor.'}</p>
+        // Right after installing, the permission question comes first; a browser only allows asking on a tap.
+        const askFirst = isInstalled() && !pushEnabled && 'Notification' in window && Notification.permission === 'default';
+        const reminderCard = `
                 <div class="member-portal-notification">
                     <strong>Seans hatırlatmaları</strong>
                     <span id="member-notification-status">${pushEnabled ? 'Push bildirimleri aktif: 1 gün ve 1 saat önce hatırlatılacaksınız.' : '24 saat ve 1 saat önce bildirim almak için izin verin.'}</span>
@@ -848,6 +922,30 @@
                         <button class="btn-secondary" type="button" onclick="window.sendTestNotification()">Test bildirimi</button>
                         <button class="btn-secondary" type="button" ${pushEnabled ? '' : 'hidden'} onclick="window.disableMemberNotifications()">Bu cihazda kapat</button>
                     </div>
+                </div>`;
+        content.innerHTML = `
+            <section class="member-portal-card member-portal-section" data-portal-section="overview">
+                ${profilePhoto(member)}
+                <p class="member-portal-muted">Hoş geldiniz</p>
+                <h1>${escapePortalText(member.ad_soyad)}</h1>
+                <p class="member-portal-muted">${new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}</p>
+                ${askFirst ? reminderCard : ''}
+                <div class="member-today">
+                    ${todayCard('Sıradaki seans', sessionCard())}
+                    ${todayCard('Antrenman', workoutCard())}
+                    ${todayCard('Beslenme', nutritionCard())}
+                    ${todayCard('Bu hafta', progressCard())}
+                </div>
+                ${askFirst ? '' : reminderCard}
+                <div class="member-portal-notification">
+                    <strong>Profil fotoğrafı</strong>
+                    <span>İsteğe bağlıdır. Yalnızca siz ve antrenörünüz görür.</span>
+                    ${photoControls(member)}
+                </div>
+                <div class="member-portal-notification">
+                    <strong>Bize ulaşın</strong>
+                    <span>iletisim@zensinop.live</span>
+                    <a class="contact-button contact-email" href="mailto:iletisim@zensinop.live">E-posta gönder</a>
                 </div>
             </section>
             <section class="member-portal-card member-portal-section" data-portal-section="schedule">
@@ -934,11 +1032,7 @@
                 <section class="member-portal-card member-portal-section" data-portal-section="nutrition">
                     <h2 style="margin-bottom:1rem; color:var(--accent);">Beslenme planları</h2>
                     ${sortedDiets.length ? `<ul class="member-portal-list">${sortedDiets.map(diet => {
-                        const meals = window.safeJSONParse(diet.ogunler, []);
-                        let tCal = 0, tPro = 0, tCarb = 0, tFat = 0;
-                        meals.forEach(m => {
-                            tCal += m.kalori || 0; tPro += m.protein || 0; tCarb += m.karbonhidrat || 0; tFat += m.yag || 0;
-                        });
+                        const { tCal, tPro, tCarb, tFat } = dietTotals(diet);
                         return `
                         <li style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; margin-bottom:0.5rem; border:1px solid rgba(255,255,255,0.05);">
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
@@ -962,6 +1056,7 @@
                     `).join('')}</ul>` : '<p class="member-portal-muted">Henüz belge bulunmuyor.</p>'}
                 </section>
             </div>`;
+        showProfilePhotos(content);
         window.selectMemberPortalTab(isSameMember ? activeMemberPortalTab : 'overview');
         startMemberNotifications(member, sortedSchedules, pushEnabled);
         renderMemberSession(); // an open session screen follows the new data (a queue flush reloads the portal)
@@ -1054,49 +1149,226 @@
 
     // DRAFT consent text: must be reviewed by a lawyer (roadmap L1) before real clients see it.
     // Bump CONSENT_VERSION whenever the wording changes; the version is saved with every receipt.
-    const CONSENT_VERSION = 'taslak-1';
+    const CONSENT_VERSION = 'taslak-2';
     const CONSENT_TITLE = 'Kişisel Verilerin İşlenmesi ve Açık Rıza (TASLAK)';
     const CONSENT_TEXT = [
-        'Zen Wellness Club olarak, antrenman ve beslenme hizmetini size göre hazırlamak amacıyla sağlık geçmişiniz, alerjileriniz, boyunuz ve kilonuz gibi özel nitelikli kişisel verilerinizi işleyeceğiz.',
+        'Zen Wellness Club olarak, antrenman ve beslenme hizmetini size göre hazırlamak amacıyla sağlık geçmişiniz, alerjileriniz, boyunuz ve kilonuz gibi özel nitelikli kişisel verilerinizi ve eklemek isterseniz profil fotoğrafınızı işleyeceğiz.',
         'Verileriniz yalnızca size atanan antrenör tarafından görülür. Veriler, hizmet sağlayıcımız aracılığıyla yurt dışındaki (Almanya) sunucularda saklanır ve 6698 sayılı KVKK kapsamında korunur.',
         'Açık rızanızı istediğiniz zaman geri çekebilir ve verilerinizin silinmesini talep edebilirsiniz.'
     ];
 
+    // `when` makes a question part of a branch: it is asked only if the earlier answers call for it.
     const assessmentQuestions = [
-        { key: 'kvkk_riza', title: CONSENT_TITLE, type: 'consent', required: true },
-        { key: 'ad_soyad', title: 'Adınız ve soyadınız nedir?', type: 'text', label: 'Ad Soyad', required: true },
-        { key: 'telefon', title: 'Size hangi cep telefonu numarasından ulaşabiliriz?', type: 'tel', label: 'Cep telefonu', required: true },
-        { key: 'dogum_tarihi', title: 'Doğum tarihiniz nedir?', type: 'date', label: 'Doğum tarihi', required: true },
+        { key: 'hosgeldiniz', title: 'Zen Wellness Club’a hoş geldiniz', type: 'intro' },
+        { key: 'kvkk_riza', title: CONSENT_TITLE, type: 'consent' },
+        { key: 'ad_soyad', title: 'Adınız ve soyadınız nedir?', type: 'text', label: 'Ad Soyad' },
+        { key: 'telefon', title: 'Size hangi cep telefonu numarasından ulaşabiliriz?', type: 'tel', label: 'Cep telefonu' },
+        { key: 'dogum_tarihi', title: 'Doğum tarihiniz nedir?', type: 'date', label: 'Doğum tarihi' },
         {
             key: 'cinsiyet', title: 'Cinsiyetinizi nasıl belirtmek istersiniz?', type: 'radio',
-            options: ['Kadın', 'Erkek', 'Belirtmek istemiyorum'], required: true
+            options: ['Kadın', 'Erkek', 'Belirtmek istemiyorum']
         },
-        { key: 'boy', title: 'Boyunuz ve mevcut kilonuz nedir?', type: 'body', required: true },
+        { key: 'boy', title: 'Boyunuz ve mevcut kilonuz nedir?', type: 'body' },
+        { key: 'foto', title: 'Profil fotoğrafı eklemek ister misiniz?', type: 'photo' },
         {
-            key: 'saglik_gecmisi', title: 'Bilmemiz gereken bir hastalık geçmişiniz var mı?', type: 'textarea',
-            placeholder: 'Yoksa “Yok” yazabilirsiniz.', required: true
-        },
-        {
-            key: 'alerjiler', title: 'Alerji veya özel sağlık hassasiyetiniz var mı?', type: 'textarea',
-            placeholder: 'Yoksa “Yok” yazabilirsiniz.', required: true
+            key: 'hedef', title: 'Ana hedefiniz nedir?', type: 'radio',
+            options: ['Kilo vermek', 'Kas kazanmak', 'Karate', 'Sağlıklı yaşam']
         },
         {
-            key: 'beslenme_aliskanliklari', title: 'Haftalık beslenme alışkanlıklarınızı nasıl tanımlarsınız?', type: 'multi',
-            options: ['Düzenli öğünler', 'Dışarıdan sık yemek', 'Atıştırma eğilimi', 'Su tüketimim düşük', 'Özel beslenme uyguluyorum'], required: true
+            key: 'hedef_kilo', title: 'Hedef kilonuz nedir?', type: 'number', label: 'Hedef kilo (kg)', min: 20, max: 400,
+            when: answers => ['Kilo vermek', 'Kas kazanmak'].includes(answers.hedef)
+        },
+        {
+            key: 'hedef_sure', title: 'Hedefinize ne kadar sürede ulaşmak istersiniz?', type: 'radio',
+            options: ['1-3 ay', '3-6 ay', '6-12 ay', 'Süre belirlemedim'],
+            when: answers => ['Kilo vermek', 'Kas kazanmak'].includes(answers.hedef)
+        },
+        {
+            key: 'karate_deneyimi', title: 'Karate deneyiminiz ne kadar?', type: 'radio',
+            options: ['Hiç yapmadım', '1 yıldan az', '1-3 yıl', '3 yıldan fazla'],
+            when: answers => answers.hedef === 'Karate'
+        },
+        {
+            key: 'karate_kusagi', title: 'Kuşağınız nedir?', type: 'radio',
+            options: ['Beyaz', 'Sarı', 'Turuncu', 'Yeşil', 'Mavi', 'Kahverengi', 'Siyah'],
+            when: answers => answers.hedef === 'Karate' && answers.karate_deneyimi !== 'Hiç yapmadım'
+        },
+        {
+            key: 'saglik_hedefleri', title: 'Hangi konularda gelişmek istersiniz?', type: 'multi',
+            options: ['Daha enerjik olmak', 'Daha iyi uyku', 'Stresi azaltmak', 'Duruş ve esneklik', 'Genel kondisyon'],
+            when: answers => answers.hedef === 'Sağlıklı yaşam'
+        },
+        {
+            key: 'saglik_durumu', title: 'Bir sakatlığınız veya hastalığınız var mı?', type: 'radio',
+            options: ['Hayır', 'Evet']
+        },
+        {
+            key: 'saglik_bolgesi', title: 'Rahatsızlığınız hangi bölgede?', type: 'multi',
+            options: ['Diz', 'Bel', 'Boyun', 'Omuz', 'Kalça', 'Ayak bileği', 'Kalp ve damar', 'Solunum', 'Diğer'],
+            when: answers => answers.saglik_durumu === 'Evet'
+        },
+        {
+            key: 'saglik_gecmisi', title: 'Rahatsızlığınız nedir ve ne zamandan beri var?', type: 'textarea',
+            placeholder: 'Örneğin: 2 yıldır bel fıtığı.', when: answers => answers.saglik_durumu === 'Evet'
+        },
+        {
+            key: 'doktor_kisitlamasi', title: 'Doktorunuzun yasakladığı veya sınırladığı hareketler var mı?', type: 'textarea',
+            placeholder: 'Yoksa “Yok” yazabilirsiniz.', when: answers => answers.saglik_durumu === 'Evet'
+        },
+        {
+            key: 'ilaclar', title: 'Düzenli kullandığınız ilaç var mı?', type: 'textarea',
+            placeholder: 'Yoksa “Yok” yazabilirsiniz.', when: answers => answers.saglik_durumu === 'Evet'
+        },
+        {
+            key: 'spor_deneyimi', title: 'Spor deneyiminizi nasıl tanımlarsınız?', type: 'radio',
+            options: ['Hiç yapmadım', 'Ara sıra', 'Düzenli']
+        },
+        {
+            key: 'baslangic_endiseleri', title: 'Başlarken sizi en çok ne düşündürüyor?', type: 'multi',
+            options: ['Sakatlanmak', 'Hareketleri bilmemek', 'Zaman bulamamak', 'Motivasyonumu korumak', 'Bir endişem yok'],
+            when: answers => answers.spor_deneyimi === 'Hiç yapmadım'
+        },
+        {
+            key: 'spor_gecmisi', title: 'Yaptığınız sporları ve şu anki düzeninizi anlatır mısınız?', type: 'textarea',
+            placeholder: 'Sporlar, süreleri ve haftada kaç gün.', when: answers => answers.spor_deneyimi !== 'Hiç yapmadım'
         },
         {
             key: 'hareket_aliskanliklari', title: 'Haftalık hareket alışkanlığınız hangisine daha yakın?', type: 'multi',
-            options: ['Hareketsiz', 'Günlük yürüyüş', 'Haftada 1-2 gün', 'Haftada 3-4 gün', 'Haftada 5+ gün'], required: true
+            options: ['Hareketsiz', 'Günlük yürüyüş', 'Haftada 1-2 gün', 'Haftada 3-4 gün', 'Haftada 5+ gün']
         },
         {
-            key: 'spor_gecmisi', title: 'Spor geçmişinizi kısaca anlatır mısınız?', type: 'textarea',
-            placeholder: 'Daha önce yaptığınız sporlar ve süreleri.', required: true
+            key: 'beslenme_durumu', title: 'Özel bir beslenme düzeniniz veya alerjiniz var mı?', type: 'radio',
+            options: ['Hayır', 'Evet']
+        },
+        {
+            key: 'beslenme_turu', title: 'Hangileri size uyuyor?', type: 'multi',
+            options: ['Vejetaryen', 'Vegan', 'Glutensiz', 'Laktozsuz', 'Gıda alerjisi', 'Diğer'],
+            when: answers => answers.beslenme_durumu === 'Evet'
+        },
+        {
+            key: 'alerjiler', title: 'Alerjileriniz ve kaçınmanız gereken besinler neler?', type: 'textarea',
+            placeholder: 'Yoksa “Yok” yazabilirsiniz.', when: answers => answers.beslenme_durumu === 'Evet'
+        },
+        {
+            key: 'beslenme_aliskanliklari', title: 'Haftalık beslenme alışkanlıklarınızı nasıl tanımlarsınız?', type: 'multi',
+            options: ['Düzenli öğünler', 'Dışarıdan sık yemek', 'Atıştırma eğilimi', 'Su tüketimim düşük', 'Özel beslenme uyguluyorum']
         },
         {
             key: 'beklentiler', title: 'Zen Wellness Club hizmetinden beklentiniz nedir?', type: 'textarea',
-            placeholder: 'Hedefinizi ve önceliğinizi birkaç cümleyle yazın.', required: true
+            placeholder: 'Önceliğinizi birkaç cümleyle yazın.'
         }
     ];
+
+    const askedQuestions = () => assessmentQuestions.filter(question => !question.when || question.when(state.assessmentAnswers));
+
+    // Smaller JPEG copy of the chosen picture; drawing it again also drops hidden data such as the GPS location.
+    const shrinkPhoto = async (file) => {
+        const url = URL.createObjectURL(file);
+        try {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            const scale = Math.min(1, 800 / Math.max(image.naturalWidth, image.naturalHeight));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(image.naturalWidth * scale);
+            canvas.height = Math.round(image.naturalHeight * scale);
+            canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+            return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Fotoğraf dönüştürülemedi.')), 'image/jpeg', 0.85));
+        } finally { URL.revokeObjectURL(url); }
+    };
+
+    const setAssessmentPhoto = (blob) => {
+        if (state.assessmentPhoto) URL.revokeObjectURL(state.assessmentPhoto.url);
+        state.assessmentPhoto = blob ? { blob, url: URL.createObjectURL(blob), path: null } : null;
+    };
+
+    window.chooseAssessmentPhoto = async (input) => {
+        const file = input.files?.[0];
+        if (!file) return;
+        try {
+            setAssessmentPhoto(await shrinkPhoto(file));
+            renderAssessmentQuestion();
+        } catch (error) {
+            handleError(error, 'Assessment photo');
+            document.getElementById('assessment-error').textContent = 'Bu fotoğraf açılamadı. Lütfen başka bir fotoğraf seçin.';
+        }
+    };
+
+    window.removeAssessmentPhoto = () => { setAssessmentPhoto(null); renderAssessmentQuestion(); };
+
+    // Private pictures need a temporary link. Links are fetched together and reused, because the client cards are redrawn often.
+    const PHOTO_LINK_SECONDS = 3600;
+    const photoLinks = new Map(); // path -> { url, until }
+    const showProfilePhotos = async (root) => {
+        const images = [...(root?.querySelectorAll('img[data-photo-path]') || [])];
+        const missing = [...new Set(images.map(image => image.dataset.photoPath))].filter(path => !(photoLinks.get(path)?.until > Date.now()));
+        if (missing.length && navigator.onLine) {
+            const { data, error } = await supabase.storage.from('dokumanlar').createSignedUrls(missing, PHOTO_LINK_SECONDS);
+            if (error) console.warn('[Photos] Links could not be created:', error);
+            for (const item of data || []) {
+                if (item.signedUrl) photoLinks.set(item.path, { url: item.signedUrl, until: Date.now() + (PHOTO_LINK_SECONDS - 300) * 1000 });
+            }
+        }
+        for (const image of images) {
+            const link = photoLinks.get(image.dataset.photoPath);
+            if (!link) continue;
+            image.src = link.url;
+            image.hidden = false;
+        }
+    };
+    // The path comes from the client's own answers: only a photo in that client's folder is accepted.
+    const photoPath = (member) => {
+        const path = window.safeJSONParse(member.degerlendirme_verileri, {})?.foto;
+        return typeof path === 'string' && path.startsWith(`${member.id}/profil_`) ? path : null;
+    };
+    const profilePhoto = (member) => photoPath(member)
+        ? `<img class="profile-photo" data-photo-path="${escapePortalText(photoPath(member))}" alt="Profil fotoğrafı" hidden>` : '';
+    const memberAvatar = (member) => `<div class="member-avatar">${escapeHtml(((member.ad_soyad || '').trim().charAt(0) || '?').toLocaleUpperCase('tr-TR'))}${profilePhoto(member)}</div>`;
+    const photoControls = (member) => `<div class="photo-controls">
+        <label class="contact-button">${photoPath(member) ? 'Fotoğrafı değiştir' : 'Fotoğraf ekle'}
+            <input type="file" accept="image/*" onchange="window.changeProfilePhoto(${Number(member.id)}, this)"></label>
+        ${photoPath(member) ? `<button class="btn-secondary" type="button" onclick="window.changeProfilePhoto(${Number(member.id)})">Fotoğrafı kaldır</button>` : ''}
+    </div>`;
+
+    // Adds, replaces or removes a photo after onboarding: the client their own, the trainer any client's.
+    window.changeProfilePhoto = async (memberId, input = null) => {
+        const file = input?.files?.[0];
+        if (input && !file) return;
+        if (!file && !confirm('Profil fotoğrafı silinsin mi?')) return;
+        if (!navigator.onLine) { showToast('Fotoğrafı değiştirmek için internet bağlantısı gereklidir.', 'error'); return; }
+        const files = supabase.storage.from('dokumanlar');
+        let uploaded = null;
+        try {
+            if (file) {
+                const blob = await shrinkPhoto(file).catch(() => { throw new Error('Bu fotoğraf açılamadı. Lütfen başka bir fotoğraf seçin.'); });
+                const path = `${memberId}/profil_${Date.now()}.jpg`;
+                const { error } = await files.upload(path, blob, { contentType: 'image/jpeg' });
+                if (error) throw error;
+                uploaded = path;
+            }
+            // Read the answers again right before saving, so nothing else in them is overwritten with an old copy.
+            const { data: current, error: readError } = await supabase.from('uyeler').select('id, degerlendirme_verileri').eq('id', memberId).single();
+            if (readError) throw readError;
+            const answers = { ...window.safeJSONParse(current.degerlendirme_verileri, {}) };
+            if (uploaded) answers.foto = uploaded; else delete answers.foto;
+            const { data: saved, error: saveError } = await supabase.from('uyeler').update({ degerlendirme_verileri: answers }).eq('id', memberId).select('id');
+            if (saveError || !saved?.length) throw saveError || new Error('Fotoğraf kaydedilemedi.');
+            const old = photoPath(current);
+            if (old) {
+                const { error } = await files.remove([old]);
+                if (error) handleError(error, 'Old profile photo removal'); // the new photo is saved: only the old file stays behind
+            }
+            showToast(uploaded ? 'Fotoğraf kaydedildi.' : 'Fotoğraf silindi.', 'success');
+        } catch (error) {
+            if (uploaded) await files.remove([uploaded]).catch(() => {});
+            handleError(error, 'Profile photo');
+            showToast(`Fotoğraf değiştirilemedi: ${trMessage(error)}`, 'error');
+            return;
+        }
+        if (document.body.classList.contains('member-portal-active')) { await loadMemberPortal(); return; }
+        await sync();
+        renderProfileHeader(memberId);
+    };
 
     const getAssessmentValue = (question) => {
         const answer = state.assessmentAnswers[question.key];
@@ -1105,7 +1377,8 @@
     };
 
     const renderAssessmentQuestion = () => {
-        const question = assessmentQuestions[state.assessmentStep];
+        const questions = askedQuestions();
+        const question = questions[state.assessmentStep];
         if (!question) return;
         const container = document.getElementById('assessment-question');
         const stepLabel = document.getElementById('assessment-step-label');
@@ -1115,16 +1388,31 @@
         const next = document.getElementById('assessment-next');
         if (!container || !stepLabel || !progressValue || !progressBar || !back || !next) return;
 
-        const progress = Math.round(((state.assessmentStep + 1) / assessmentQuestions.length) * 100);
-        stepLabel.textContent = `${state.assessmentStep + 1} / ${assessmentQuestions.length}`;
+        const progress = Math.round(((state.assessmentStep + 1) / questions.length) * 100);
+        stepLabel.textContent = `${state.assessmentStep + 1} / ${questions.length}`;
         progressValue.textContent = `${progress}%`;
         progressBar.style.width = `${progress}%`;
         back.hidden = state.assessmentStep === 0;
-        next.textContent = state.assessmentStep === assessmentQuestions.length - 1 ? 'Değerlendirmeyi tamamla' : 'Devam';
+        next.textContent = question.type === 'intro' ? 'Başlayalım' : state.assessmentStep === questions.length - 1 ? 'Değerlendirmeyi tamamla' : 'Devam';
 
         const value = getAssessmentValue(question);
         let control = '';
-        if (question.type === 'consent') {
+        if (question.type === 'intro') {
+            const registered = state.assessmentMember.kayit_tarihi;
+            control = `<div class="assessment-consent">
+                <p>Size uygun programı hazırlamak için birkaç soru soracağız. Sorular yanıtlarınıza göre değişir ve yaklaşık 5 dakika sürer.</p>
+                ${registered ? `<p>Kayıt tarihiniz: <strong>${escapePortalText(new Date(`${String(registered).slice(0, 10)}T00:00:00`).toLocaleDateString('tr-TR'))}</strong></p>` : ''}
+            </div>`;
+        } else if (question.type === 'photo') {
+            const photo = state.assessmentPhoto;
+            control = `<div class="assessment-photo">
+                ${photo ? `<img class="profile-photo" src="${photo.url}" alt="Seçtiğiniz fotoğraf">` : ''}
+                <label class="contact-button">${photo ? 'Fotoğrafı değiştir' : 'Fotoğraf seç'}
+                    <input id="assessment-photo" type="file" accept="image/*" onchange="window.chooseAssessmentPhoto(this)"></label>
+                ${photo ? '<button class="btn-secondary" type="button" onclick="window.removeAssessmentPhoto()">Kaldır</button>' : ''}
+                <p>İsteğe bağlıdır. Fotoğrafınızı yalnızca siz ve antrenörünüz görür.</p>
+            </div>`;
+        } else if (question.type === 'consent') {
             control = `
                 <div class="assessment-consent">${CONSENT_TEXT.map(paragraph => `<p>${escapePortalText(paragraph)}</p>`).join('')}</div>
                 <label class="assessment-option assessment-consent-check">
@@ -1149,7 +1437,8 @@
         } else if (question.type === 'textarea') {
             control = `<textarea id="assessment-answer" rows="5" placeholder="${escapePortalText(question.placeholder)}" required>${escapePortalText(value)}</textarea>`;
         } else {
-            control = `<input id="assessment-answer" type="${question.type}" value="${escapePortalText(value)}" placeholder="${escapePortalText(question.label)}" ${question.required ? 'required' : ''}>`;
+            control = `<input id="assessment-answer" type="${question.type}" value="${escapePortalText(value)}" aria-label="${escapePortalText(question.label)}" placeholder="${escapePortalText(question.label)}" ${question.min ? `min="${question.min}" max="${question.max}" step="0.1"` : ''} required>`;
+            if (question.type === 'date') control += '<p id="assessment-age" aria-live="polite"></p>';
         }
         container.innerHTML = `
             <div class="member-assessment-question">
@@ -1158,11 +1447,21 @@
                 ${control}
             </div>`;
         document.getElementById('assessment-error').textContent = '';
+        if (question.type === 'date') {
+            const input = document.getElementById('assessment-answer');
+            const showAge = () => {
+                const age = window.TrainerProExerciseDomain.ageOn(input.value);
+                document.getElementById('assessment-age').textContent = age === null ? '' : `Yaşınız: ${age}`;
+            };
+            input.addEventListener('input', showAge);
+            showAge();
+        }
         container.querySelector('input, textarea')?.focus();
     };
 
     const captureAssessmentAnswer = () => {
-        const question = assessmentQuestions[state.assessmentStep];
+        const question = askedQuestions()[state.assessmentStep];
+        if (question.type === 'intro' || question.type === 'photo') return true;
         if (question.type === 'consent') {
             if (!document.getElementById('assessment-consent')?.checked) return false;
             state.assessmentAnswers[question.key] = { accepted: true, version: CONSENT_VERSION };
@@ -1183,7 +1482,8 @@
         }
         const input = document.getElementById('assessment-answer');
         const value = input?.value.trim();
-        if (!value) return false;
+        if (!value || !input.checkValidity()) return false;
+        if (question.type === 'date' && window.TrainerProExerciseDomain.ageOn(value) === null) return false;
         state.assessmentAnswers[question.key] = value;
         return true;
     };
@@ -1218,6 +1518,7 @@
     window.showMemberAssessment = (member) => {
         state.assessmentMember = member;
         state.assessmentStep = 0;
+        setAssessmentPhoto(null);
         state.assessmentAnswers = {
             ad_soyad: member.ad_soyad || '',
             cinsiyet: member.cinsiyet === 'Belirtilmedi' ? '' : member.cinsiyet || '',
@@ -1236,28 +1537,51 @@
     };
 
     window.nextAssessmentQuestion = async () => {
+        const button = document.getElementById('assessment-next');
+        if (button.disabled) return;
+        button.disabled = true; // a second tap while saving would store the consent and the photo twice
+        try {
+            await submitAssessmentAnswer();
+        } finally {
+            button.disabled = false;
+        }
+    };
+
+    const submitAssessmentAnswer = async () => {
         const error = document.getElementById('assessment-error');
         if (!captureAssessmentAnswer()) {
             if (error) error.textContent = 'Lütfen bu soruyu yanıtlayın.';
             return;
         }
-        if (state.assessmentStep < assessmentQuestions.length - 1) {
+        if (state.assessmentStep < askedQuestions().length - 1) {
             state.assessmentStep += 1;
             renderAssessmentQuestion();
             return;
         }
 
         const member = state.assessmentMember;
-        const answers = state.assessmentAnswers;
+        // Going back and choosing another branch leaves answers behind that no longer apply.
+        const asked = new Set(askedQuestions().map(question => question.key));
+        const answers = Object.fromEntries(Object.entries(state.assessmentAnswers).filter(([key]) => asked.has(key)));
         const consentError = await saveConsentReceipt(member, answers);
         if (consentError) {
             if (error) error.textContent = consentError;
             return;
         }
-        const birthDate = new Date(`${answers.dogum_tarihi}T00:00:00`);
-        const today = new Date();
-        let age = today.getFullYear() - birthDate.getFullYear();
-        if (today < new Date(today.getFullYear(), birthDate.getMonth(), birthDate.getDate())) age -= 1;
+        const photo = state.assessmentPhoto;
+        if (photo && !photo.path) {
+            const path = `${member.id}/profil_${Date.now()}.jpg`;
+            const { error: photoError } = await supabase.storage.from('dokumanlar').upload(path, photo.blob, { contentType: 'image/jpeg' });
+            if (photoError) {
+                handleError(photoError, 'Assessment photo upload');
+                if (error) error.textContent = 'Fotoğraf yüklenemedi. Tekrar deneyin veya geri dönüp fotoğrafı kaldırın.';
+                return;
+            }
+            photo.path = path; // a second try must not upload it again
+        }
+        const keptPhoto = photo ? photo.path : photoPath(member); // the trainer may have added one before the questionnaire
+        if (keptPhoto) answers.foto = keptPhoto;
+        const summary = window.TrainerProExerciseDomain.assessmentSummary(answers);
         const completedAt = new Date().toISOString();
         const memberUpdate = {
             ad_soyad: answers.ad_soyad,
@@ -1265,12 +1589,12 @@
             dogum_tarihi: answers.dogum_tarihi,
             cinsiyet: answers.cinsiyet,
             boy: answers.boy.height,
-            saglik_gecmisi: answers.saglik_gecmisi,
-            alerjiler: answers.alerjiler,
+            saglik_gecmisi: summary.health,
+            alerjiler: summary.allergies,
             beslenme_aliskanliklari: answers.beslenme_aliskanliklari.join(', '),
             hareket_aliskanliklari: answers.hareket_aliskanliklari.join(', '),
-            spor_gecmisi: answers.spor_gecmisi,
-            beklentiler: answers.beklentiler,
+            spor_gecmisi: summary.sport,
+            beklentiler: summary.goal,
             degerlendirme_verileri: answers,
             degerlendirme_tamamlandi: true,
             degerlendirme_tarihi: completedAt
@@ -1280,7 +1604,7 @@
             member_id: member.id,
             tarih: completedAt.slice(0, 10),
             weight: answers.boy.weight,
-            l_leg: age
+            l_leg: window.TrainerProExerciseDomain.ageOn(answers.dogum_tarihi)
         };
         const [memberResult, measurementResult] = await Promise.all([
             dataService.mutate('uyeler', 'update', memberUpdate, {
@@ -1424,7 +1748,8 @@
         'device_connections',
         'health_metrics',
         'workout_sessions',
-        'workout_session_steps'
+        'workout_session_steps',
+        'uyelik_basvurulari'
     ];
 
     const MEASUREMENT_FIELDS = [
@@ -1844,6 +2169,12 @@
         if (openedFromEmailLink) supabase.auth.getSession().catch(error => handleError(error, 'E-mail link session')).then(() => window.setTimeout(start, 0));
         else start();
     })();
+
+    // The website's application button opens the form directly.
+    if (new URLSearchParams(window.location.search).has('basvuru')) {
+        window.enterPortal('user');
+        window.toggleMembershipForm();
+    }
 
     window.tab = (id) => {
         if (state.measurementRequired && id !== 'measurements') {
@@ -2905,7 +3236,7 @@
             return `
             <div class="card member-card" onclick="window.openProfile(${m.id})">
                 <div class="member-card-top">
-                    <div class="member-avatar">${escapeHtml(((m.ad_soyad || '').trim().charAt(0) || '?').toLocaleUpperCase('tr-TR'))}</div>
+                    ${memberAvatar(m)}
                     <span class="member-card-arrow">→</span>
                 </div>
                 <small class="member-card-trainer">Eğitmen: ${escapePortalText(m.trainer_id === 'burak-ozcan' ? 'Burak Özcan' : 'Atanmadı')}</small>
@@ -2918,6 +3249,7 @@
                 </div>
             </div>
         `; }).join('') : '<div class="empty-state"><strong>Henüz danışan yok</strong><span>İlk danışanı ekleyerek başlayın.</span></div>';
+        showProfilePhotos(grid);
     }
 
     const scheduleDays = [
@@ -3235,6 +3567,7 @@
                     onclick="window.openAssessmentDetails(${member.id})"
                     onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); window.openAssessmentDetails(${member.id}); }">
                     <div class="member-card-top">
+                        ${memberAvatar(member)}
                         <div>
                             <span class="eyebrow">${completed ? 'TAMAMLANDI' : 'BEKLENİYOR'}</span>
                             <h3>${escapePortalText(member.ad_soyad)}</h3>
@@ -3255,6 +3588,7 @@
                     </div>
                 </article>`;
         }).join('');
+        showProfilePhotos(container);
     }
 
     window.openAssessmentDetails = (memberId) => {
@@ -3266,30 +3600,50 @@
             ['Ad Soyad', answers.ad_soyad || member.ad_soyad],
             ['Cep telefonu', answers.telefon || member.telefon],
             ['Doğum tarihi', answers.dogum_tarihi || member.dogum_tarihi],
+            ['Yaş', window.TrainerProExerciseDomain.ageOn(answers.dogum_tarihi || member.dogum_tarihi)],
+            ['Kayıt tarihi', member.kayit_tarihi && new Date(`${String(member.kayit_tarihi).slice(0, 10)}T00:00:00`).toLocaleDateString('tr-TR')],
             ['Cinsiyet', answers.cinsiyet || member.cinsiyet],
             ['Boy', answers.boy?.height ? `${answers.boy.height} cm` : member.boy ? `${member.boy} cm` : 'Belirtilmedi'],
             ['Mevcut kilo', answers.boy?.weight ? `${answers.boy.weight} kg` : 'Belirtilmedi'],
-            ['Hastalık geçmişi', answers.saglik_gecmisi || member.saglik_gecmisi],
-            ['Alerjiler', answers.alerjiler || member.alerjiler],
+            ['Hastalık geçmişi', member.saglik_gecmisi || answers.saglik_gecmisi],
+            ['Alerjiler', member.alerjiler || answers.alerjiler],
             ['Beslenme alışkanlıkları', answers.beslenme_aliskanliklari || member.beslenme_aliskanliklari],
             ['Hareket alışkanlıkları', answers.hareket_aliskanliklari || member.hareket_aliskanliklari],
-            ['Spor geçmişi', answers.spor_gecmisi || member.spor_gecmisi],
-            ['Hizmet beklentileri', answers.beklentiler || member.beklentiler],
+            ['Spor geçmişi', member.spor_gecmisi || answers.spor_gecmisi],
+            ['Hizmet beklentileri', member.beklentiler || answers.beklentiler],
             ['KVKK açık rıza', answers.kvkk_riza?.accepted ? `Verildi · ${answers.kvkk_riza.version} · ${answers.kvkk_riza.accepted_at ? new Date(answers.kvkk_riza.accepted_at).toLocaleString('tr-TR') : '--'}` : 'Kayıt yok']
         ];
+        const warnings = [
+            answers.saglik_durumu === 'Evet' && member.saglik_gecmisi,
+            answers.beslenme_durumu === 'Evet' && `Beslenme: ${member.alerjiler}`
+        ].filter(Boolean);
         document.getElementById('detail-title').textContent = `Akıllı Değerlendirme · ${member.ad_soyad}`;
         document.getElementById('detail-body').innerHTML = `
             <p class="member-portal-muted assessment-detail-intro">
                 ${member.degerlendirme_tarihi ? `Tamamlanma: ${escapePortalText(new Date(member.degerlendirme_tarihi).toLocaleString('tr-TR'))}` : 'Değerlendirme tamamlanmadı.'}
             </p>
+            ${profilePhoto(member)}
+            ${warnings.length ? `<div class="assessment-warning" role="note"><strong>⚠ Sağlık uyarıları</strong>
+                ${warnings.map(text => `<p>${escapePortalText(text)}</p>`).join('')}</div>` : ''}
             <dl class="assessment-detail-list">
                 ${rows.map(([label, value]) => `
                     <div>
                         <dt>${escapePortalText(label)}</dt>
                         <dd>${escapePortalText(formatValue(value))}</dd>
                     </div>`).join('')}
+                <div><dt>Haftalık özet e-postası</dt><dd id="detail-weekly-email" data-member="${Number(member.id)}">…</dd></div>
             </dl>`;
+        showProfilePhotos(document.getElementById('detail-body'));
         window.openModal('modal-detail');
+        // The window's only button is at the bottom; start at the title so the health warnings are seen first.
+        const title = document.getElementById('detail-title');
+        title.tabIndex = -1;
+        title.focus();
+        document.querySelector('#modal-detail .modal-content').scrollTop = 0;
+        supabase.from('weekly_email_optouts').select('member_id').eq('member_id', member.id).then(({ data, error }) => {
+            const cell = document.getElementById('detail-weekly-email');
+            if (cell?.dataset.member === String(member.id)) cell.textContent = error ? 'Bilgi alınamadı' : data.length ? 'Abonelikten çıktı' : 'Alıyor';
+        });
     };
 
     window.startSurvey = () => {
@@ -4976,7 +5330,7 @@ window.editMeasurement = (id) => {
         try {
             const { data, error } = await supabase.storage.from('dokumanlar').list(state.activeMemberId.toString());
             if (error) return { data: null, error: error };
-            state.cloudFiles = data || [];
+            state.cloudFiles = (data || []).filter(file => !file.name.startsWith('profil_')); // photos are managed in the profile header
             renderDocuments();
         } catch (err) { handleError(err, 'ScanStorage'); }
     };
@@ -5061,6 +5415,8 @@ window.editMeasurement = (id) => {
         const m = state.members.find(x => x.id == id);
         if (!m) return;
         document.getElementById('prof-name').innerText = m.ad_soyad;
+        const photo = document.getElementById('prof-photo');
+        if (photo) { photo.innerHTML = memberAvatar(m) + photoControls(m); showProfilePhotos(photo); }
         const meta = document.getElementById('prof-meta');
         if (meta) {
             const details = [m.brans, m.cinsiyet].filter(Boolean);
@@ -5107,6 +5463,10 @@ window.editMeasurement = (id) => {
             window.nav('profile-view'); window.tab('analytics');
         }
         window.scanStorageForDocs();
+    };
+
+    window.openActiveAssessment = () => {
+        if (state.activeMemberId) window.openAssessmentDetails(state.activeMemberId);
     };
 
     window.editActiveMember = () => {
@@ -5311,6 +5671,75 @@ window.editMeasurement = (id) => {
     }
 
     // Dashboard figure "clients with a measurement": reads only member ids, in the background, once per page load.
+    const membershipRequest = async (body) => {
+        const { data } = await supabase.auth.getSession();
+        const response = await timedFetch(`${CONFIG.SUPABASE_URL}/functions/v1/membership`, {
+            method: 'POST',
+            headers: { apikey: CONFIG.SUPABASE_KEY, 'Content-Type': 'application/json', ...(data.session && { Authorization: `Bearer ${data.session.access_token}` }) },
+            body: JSON.stringify(body)
+        });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'İşlem tamamlanamadı. Lütfen tekrar deneyin.');
+    };
+
+    // Membership applications: shown only to the trainer, and never kept in the offline cache (they are strangers' contact details).
+    let applications = [];
+    async function loadApplications() {
+        const { data, error } = await supabase.from('uyelik_basvurulari').select('*').neq('durum', 'reddedildi').order('created_at', { ascending: false }).limit(200);
+        if (error) { handleError(error, 'Membership applications load'); return; }
+        applications = data;
+        await renderApplications();
+    }
+
+    async function renderApplications() {
+        const box = document.getElementById('membership-applications');
+        const waiting = applications.filter(item => item.durum === 'bekliyor');
+        // Approved people stay listed until they have finished the questionnaire, so a lost invitation can be sent again.
+        const finished = new Set(state.members.filter(member => member.degerlendirme_tamamlandi).map(member => String(member.email).toLowerCase()));
+        const invitedPeople = applications.filter(item => item.durum === 'onaylandi' && !finished.has(item.email));
+        const pushSupported = 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
+        const subscription = pushSupported && Notification.permission === 'granted' && await navigator.serviceWorker.getRegistration().then(found => found?.pushManager.getSubscription());
+        const { data: own } = subscription ? await supabase.from('admin_push_subscriptions').select('endpoint').eq('endpoint', subscription.endpoint) : { data: [] };
+        const row = (item, buttons) => `<li><div><strong>${escapeHtml(item.ad_soyad)}</strong><span>${escapeHtml(item.email)}</span><span>${escapeHtml(item.telefon || '')}</span>
+            <span>${item.durum === 'bekliyor' ? 'Başvuru' : 'Davet'}: ${new Date(item.karar_tarihi || item.created_at).toLocaleDateString('tr-TR')}</span></div><div class="application-actions">${buttons}</div></li>`;
+        box.innerHTML = `<h2 id="membership-title">Üyelik başvuruları${waiting.length ? ` (${waiting.length})` : ''}</h2>
+            ${waiting.length ? `<ul>${waiting.map(item => row(item, `<button type="button" class="btn-primary" onclick="window.decideApplication(${item.id}, true, this)">Onayla</button>
+                <button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, false, this)">Reddet</button>`)).join('')}</ul>` : '<p>Bekleyen başvuru yok.</p>'}
+            ${invitedPeople.length ? `<h3>Davet gönderilenler</h3><ul>${invitedPeople.map(item => row(item, `<button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, true, this)">Daveti yeniden gönder</button>`)).join('')}</ul>` : ''}
+            ${pushSupported && !own?.length ? '<button type="button" class="auth-secondary application-push" onclick="window.enableApplicationPush(this)">Yeni başvurularda bu cihaza bildirim gönder</button>' : ''}`;
+        box.hidden = false;
+    }
+
+    window.decideApplication = async (id, onay, button) => {
+        const item = applications.find(application => application.id === id);
+        if (!item || (!onay && !confirm(`${item.ad_soyad} adlı kişinin başvurusu reddedilsin mi?`))) return;
+        button.disabled = true;
+        try {
+            await membershipRequest({ islem: 'karar', id, onay });
+            showToast(onay ? 'Davet e-postası gönderildi.' : 'Başvuru reddedildi.', 'success');
+            await sync();
+        } catch (error) {
+            handleError(error, 'Membership decision');
+            showToast(trMessage(error), 'error');
+            button.disabled = false;
+        }
+    };
+
+    window.enableApplicationPush = async (button) => {
+        button.disabled = true;
+        try {
+            if (await Notification.requestPermission() !== 'granted') throw new Error('Bildirim izni verilmedi. Telefonunuzun ayarlarından izin verebilirsiniz.');
+            const { endpoint, keys } = await getPushSubscription();
+            const { error } = await supabase.from('admin_push_subscriptions').upsert({ endpoint, user_id: currentUserId, p256dh: keys.p256dh, auth: keys.auth });
+            if (error) throw error;
+            showToast('Yeni başvurular bu cihaza bildirilecek.', 'success');
+            await renderApplications();
+        } catch (error) {
+            handleError(error, 'Application push');
+            showToast(trMessage(error), 'error');
+            button.disabled = false;
+        }
+    };
+
     async function loadMeasuredMembers() {
         if (state.measuredMemberIds || state.measuredMembersLoading) return;
         state.measuredMembersLoading = true;
@@ -5379,6 +5808,7 @@ window.editMeasurement = (id) => {
             saveToLocal(); // before the overlay, so the cache holds what the server said
             refreshAll();
             loadMeasuredMembers();
+            loadApplications();
             setSyncStatus('online', 'Senkronize edildi');
             window.setTimeout(() => {
                 if (navigator.onLine) setSyncStatus('online', 'Çevrimiçi');

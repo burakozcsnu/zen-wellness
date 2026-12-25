@@ -65,22 +65,31 @@ test.describe('sign in and out', () => {
 });
 
 test.describe('sign up and password reset', () => {
-  test('a new client can open the sign-up form and gets the verify-your-e-mail message', async ({ page }) => {
-    let sent;
-    await page.route('**/auth/v1/signup**', route => {
+  test('a visitor can only apply for membership: no password, no account', async ({ page }) => {
+    let sent, signups = 0;
+    await page.route('**/auth/v1/signup**', route => { signups += 1; return route.abort(); });
+    await page.route('**/functions/v1/membership', route => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
       sent = route.request().postDataJSON();
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: '00000000-0000-0000-0000-000000000001', email: sent.email, app_metadata: {}, user_metadata: sent.data }) });
+      const refused = sent.telefon === '0532 000 00 00';
+      return route.fulfill({ status: refused ? 429 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(refused ? { error: 'Şu anda çok fazla başvuru var.' } : { ok: true }) });
     });
-    await openForm(page, 'user');
-    await page.locator('#auth-signup-toggle').click();
-    await expect(page.locator('#modal-auth h2')).toHaveText('Danışan Kaydı');
-    await page.locator('#auth-email').fill('yeni.kayit@example.com');
-    await page.locator('#auth-password').fill('Guclu-Parola-123');
-    await page.locator('#modal-auth button[type="submit"]').click();
-    await expect(page.locator('#auth-error')).toContainText('E-posta kutunuzu doğrulayın', { timeout: 10000 });
-    expect(sent).toMatchObject({ email: 'yeni.kayit@example.com', password: 'Guclu-Parola-123' });
-    await page.locator('#auth-signup-toggle').click(); // back to sign in
+    await page.goto('/?basvuru');
+    await expect(page.locator('#modal-auth h2')).toHaveText('Üyelik Başvurusu');
+    await expect(page.locator('#auth-password')).toBeHidden();
+    await page.locator('#auth-name').fill('Yeni Aday');
+    await page.locator('#auth-phone').fill('0532 000 00 00');
+    await page.locator('#auth-email').fill('yeni.aday@example.com');
+    await page.getByRole('button', { name: 'Başvuruyu Gönder' }).click();
+    await expect(page.locator('#auth-error')).toHaveText('Şu anda çok fazla başvuru var.');
+    await expect(page.locator('#auth-name')).toHaveValue('Yeni Aday'); // nothing has to be typed again
+    await page.locator('#auth-phone').fill('0532 111 11 11');
+    await page.getByRole('button', { name: 'Başvuruyu Gönder' }).click();
+    await expect(page.locator('#auth-error')).toContainText('Başvurunuz alındı');
+    expect(sent).toEqual({ islem: 'basvur', ad_soyad: 'Yeni Aday', email: 'yeni.aday@example.com', telefon: '0532 111 11 11', website: '' });
     await expect(page.locator('#modal-auth h2')).toHaveText('Danışan Girişi');
+    await expect(page.locator('#auth-password')).toBeVisible();
+    expect(signups).toBe(0);
   });
 
   test('forgot password: asks for the e-mail first, then confirms the link was sent', async ({ page }) => {

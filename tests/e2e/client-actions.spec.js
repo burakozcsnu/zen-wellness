@@ -89,6 +89,50 @@ test.describe('client portal actions', () => {
     expect(rows).toEqual([{ status: 'declined' }]);
   });
 
+  test('Bugün: the home screen shows the workout that is due and the next session, and its buttons work', async ({ page, problems }) => {
+    const later = new Date(Date.now() + 5 * 864e5).toLocaleDateString('en-CA');
+    const [future] = await rest(admin, 'POST', 'antrenmanlar', { id: Date.now(), member_id: memberId, tarih: later, sablon: 'E2E Gelecek', setler: '[]' });
+    created.push(['antrenmanlar', future.id]);
+    // Tomorrow just after midnight: nothing else can come before it once today's session is over.
+    const [soon] = await rest(admin, 'POST', 'weekly_program_schedule', {
+      id: Date.now(), member_id: memberId, day_of_week: weekday() % 7 + 1, start_time: '00:00:00', end_time: '00:30:00', branch: 'Karate'
+    });
+    created.push(['weekly_program_schedule', soon.id]);
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.locator('[data-portal-tab="overview"]')).toHaveText('Bugün', { timeout: 20000 });
+    const card = title => page.locator('.member-today-card', { has: page.getByRole('heading', { name: title, exact: true }) });
+
+    await expect(card('Antrenman')).toContainText('E2E Antrenman', { timeout: 20000 });
+    await expect(card('Antrenman')).toContainText('2 egzersiz · 6 set');
+    await expect(card('Antrenman')).not.toContainText('E2E Gelecek');
+
+    await expect(card('Sıradaki seans')).toContainText(/(Bugün|Yarın) \d{2}:\d{2}/);
+    const isToday = /Bugün/.test(await card('Sıradaki seans').locator('.member-today-main').innerText());
+    const [id, date] = isToday ? [scheduleId, today()] : [soon.id, new Date(Date.now() + 864e5).toLocaleDateString('en-CA')];
+    await rest(admin, 'DELETE', `schedule_attendance?schedule_id=eq.${id}&member_id=eq.${memberId}`); // the test above may have answered it
+    await page.reload();
+    await card('Sıradaki seans').getByRole('button').click();
+    await expect(card('Sıradaki seans').getByRole('button')).toHaveText('Katılacağım ✓');
+    expect(await rest(admin, 'GET', `schedule_attendance?select=status,occurrence_date&schedule_id=eq.${id}&member_id=eq.${memberId}`))
+      .toEqual([{ status: 'attending', occurrence_date: date }]);
+
+    await card('Bu hafta').getByRole('button', { name: 'Ölçümleri Gör' }).click();
+    await expect(page.locator('[data-portal-section="measurements"]')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test('contact: the login form and the client home open an e-mail to the club', async ({ page }) => {
+    const address = 'mailto:iletisim@zensinop.live';
+    await page.goto('/');
+    await page.evaluate(() => { window.showPortalRoles(); window.enterPortal('user'); });
+    await expect(page.locator('#modal-auth .contact-email')).toBeVisible();
+    await expect(page.locator('#modal-auth .contact-email')).toHaveAttribute('href', address);
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    const button = page.getByRole('link', { name: 'E-posta gönder' });
+    await expect(button).toBeVisible({ timeout: 20000 });
+    await expect(button).toHaveAttribute('href', address);
+  });
+
   test('notification opt-in answers with a clear message and never crashes the portal', async ({ page, context }) => {
     // Headless Chromium has no real push service, so a subscription cannot succeed here; what matters is the behavior.
     await context.grantPermissions(['notifications']);
