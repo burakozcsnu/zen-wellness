@@ -2525,3 +2525,17 @@ body:not(.portal-entered):not(.member-portal-active) .ios-hint { z-index: 10001;
 :root[data-theme="light"] [style*="border"][style*="rgba(255, 255, 255, 0."] { border-color: var(--border-soft) !important; }
 :root[data-theme="light"] [style*="background"][style*="rgba(255,255,255,0.0"],
 :root[data-theme="light"] [style*="background"][style*="rgba(255, 255, 255, 0.0"] { background-color: var(--surface-soft) !important; }
+
+/* Selecting several rows (hold one, or "Seç") */
+[data-select] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.is-selecting [data-select] { cursor: pointer; }
+.is-selecting .is-selected { outline: 3px solid var(--primary); outline-offset: -3px; }
+.is-selecting [data-select] :is(.card-actions, .doc-actions), .is-selecting .fab { visibility: hidden; }
+.is-selecting #app-wrapper { padding-bottom: 6rem; }
+.select-bar { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 0.5rem; width: max-content; max-width: 94vw; padding: 0.6rem 0.75rem; color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.select-bar[hidden], .select-bar button[hidden] { display: none; }
+.select-bar strong { padding: 0 0.4rem; white-space: nowrap; }
+.select-bar button { min-height: 44px; margin: 0; padding: 0.5rem 0.8rem; }
+.select-bar button:disabled { opacity: 0.45; }
+.select-bar button.select-remove.btn-secondary { color: var(--danger); }
+.is-selecting #sync-status { bottom: calc(6rem + env(safe-area-inset-bottom)); }

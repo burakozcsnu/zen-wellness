@@ -57,9 +57,9 @@
         }, 8000);
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.145">
-    <script src="vendor/supabase.js?v=1.3.145"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.145"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.146">
+    <script src="vendor/supabase.js?v=1.3.146"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.146"></script>
     </head>
 
     <body class="dark-theme">
@@ -300,14 +300,17 @@
             <section id="schedule-view" class="view">
                 <div class="view-header">
                     <h1>Haftalık Program Çizelgesi</h1>
-                    <button class="btn-primary" type="button" onclick="window.openScheduleEditor()">+ Programa ekle</button>
+                    <div class="header-btns">
+                        <button class="btn-secondary" type="button" data-select-start="weekly_program_schedule">Seç</button>
+                        <button class="btn-primary" type="button" onclick="window.openScheduleEditor()">+ Programa ekle</button>
+                    </div>
                 </div>
                 <div class="section-intro">
                     <div>
                         <span class="eyebrow">HAFTALIK PLAN</span>
                         <h2>Üye seansları ve branşlar</h2>
                     </div>
-                    <p>Bir seansa tıklayarak gün, saat, üye ve branş bilgilerini güncelleyebilirsiniz.</p>
+                    <p>Bir seansa tıklayarak gün, saat, üye ve branş bilgilerini güncelleyebilirsiniz. Birden fazla seans seçmek için bir seansa basılı tutun.</p>
                 </div>
                 <div class="schedule-filters" aria-label="Çizelge filtreleri">
                     <label>Üye
@@ -421,8 +424,11 @@
                         <div
                             style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem;">
                             <h3>Ölçüm Geçmişi</h3>
-                            <button class="btn-primary" onclick="window.openMeasurementModal()">+ Yeni Ölçüm
-                                Ekle</button>
+                            <div class="workout-add-actions">
+                                <button class="btn-secondary" type="button" data-select-start="olcumler">Seç</button>
+                                <button class="btn-primary" onclick="window.openMeasurementModal()">+ Yeni Ölçüm
+                                    Ekle</button>
+                            </div>
                         </div>
                         <div id="measurement-summary" class="measurement-summary"></div>
                         <div id="m-history-tabs" class="history-tabs"></div>
@@ -454,6 +460,7 @@
                             style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem;">
                             <h3>Antrenman Geçmişi</h3>
                             <div class="workout-add-actions">
+                                <button class="btn-secondary" type="button" data-select-start="antrenmanlar">Seç</button>
                                 <button id="btn-repeat-workout" class="btn-secondary" onclick="window.repeatLastWorkout()" hidden>Son antrenmanı tekrarla</button>
                                 <button class="btn-primary" onclick="window.openWorkoutModal()">+ Yeni Antrenman
                                     Ekle</button>
@@ -467,7 +474,10 @@
                         <div
                             style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 1rem;">
                             <h3>Beslenme Geçmişi</h3>
-                            <button class="btn-primary" onclick="window.openDietModal()">+ Yeni Beslenme Planı</button>
+                            <div class="workout-add-actions">
+                                <button class="btn-secondary" type="button" data-select-start="beslenme_planlari">Seç</button>
+                                <button class="btn-primary" onclick="window.openDietModal()">+ Yeni Beslenme Planı</button>
+                            </div>
                         </div>
                         <div id="diet-history-tree" class="history-tree"></div>
                     </div>
@@ -501,6 +511,7 @@
                                 <span class="chevron">▼</span>
                             </div>
                             <div id="doc-accordion-body" class="acc-body">
+                                <button class="btn-secondary" type="button" data-select-start="dokumanlar">Seç</button>
                                 <div id="doc-list" class="grid mt-1"></div>
                             </div>
                         </div>
@@ -513,12 +524,16 @@
                 <div class="view-header">
                     <h1>Şablon & Kütüphane</h1>
                     <div class="header-btns">
+                        <button class="btn-secondary" type="button" data-select-start="programlar">Seç</button>
                         <button class="btn-secondary" onclick="openModal('modal-new-exercise')">Yeni Egzersiz</button>
                         <button class="btn-primary" onclick="openModal('modal-program')">+ Yeni Şablon</button>
                     </div>
                 </div>
                 <div id="programs-by-branch"></div>
-                <h2 class="mt-1">Tüm Egzersizler</h2>
+                <div class="view-header mt-1">
+                    <h2>Tüm Egzersizler</h2>
+                    <button class="btn-secondary" type="button" data-select-start="master_egzersizler">Seç</button>
+                </div>
                 <div class="exercise-filters grid"
                     style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; margin-bottom: 1rem;">
                     <select id="filter-ex-bodypart" aria-label="Tüm Vücut Bölümleri" onchange="window.renderExercises()" class="ex-select">
@@ -621,6 +636,7 @@
                 <div class="view-header">
                     <h1>Beslenme & Supplement Kütüphanesi</h1>
                     <div class="header-btns">
+                        <button class="btn-secondary" type="button" data-select-start="master_besinler">Seç</button>
                         <button class="btn-primary" onclick="openModal('modal-new-food')">+ Yeni Besin Ekle</button>
                     </div>
                 </div>
@@ -1011,6 +1027,21 @@
             <div class="modal-btns"><button class="btn-undo" onclick="globalUndo()">Geri Al</button></div>
         </div>
     </div>
+        <div id="modal-schedule-bulk" class="modal">
+            <div class="modal-content">
+                <span class="close" role="button" tabindex="0" aria-label="Kapat" onclick="closeModal('modal-schedule-bulk')">&times;</span>
+                <h2 id="bulk-title">Seansları düzenle</h2>
+                <form onsubmit="window.saveScheduleBulk(event)">
+                    <label for="bulk-day">Gün</label>
+                    <select id="bulk-day"></select>
+                    <label for="bulk-start">Başlangıç saati (seans süresi aynı kalır)</label>
+                    <select id="bulk-start"></select>
+                    <label for="bulk-branch">Branş</label>
+                    <select id="bulk-branch"></select>
+                    <button class="btn-primary w-full mt-1" type="submit">Kaydet</button>
+                </form>
+            </div>
+        </div>
         <div id="modal-schedule" class="modal">
             <div class="modal-content">
                 <span class="close" role="button" tabindex="0" aria-label="Kapat" onclick="closeModal('modal-schedule')">&times;</span>
@@ -1064,9 +1095,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.145"></script>
-    <script src="exercise-domain.js?v=1.3.145"></script>
-    <script src="script.js?v=1.3.145"></script>
+    <script src="data-service.js?v=1.3.146"></script>
+    <script src="exercise-domain.js?v=1.3.146"></script>
+    <script src="script.js?v=1.3.146"></script>
 </body>
 
 </html>

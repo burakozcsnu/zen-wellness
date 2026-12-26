@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.145';
+    const APP_VERSION = '1.3.146';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -277,6 +277,7 @@
     // Tells the client that something on their card changed. Shown on a locked phone: never put values, results or document names in it.
     const notifyMember = (memberId, title, message) => createScheduleNotification({ memberId, action: 'updated', title, message });
     const exitAdminPortal = () => {
+        endSelection();
         showStartScreen();
         state.navHistory = ['members-view'];
         portalTabTrail = [];
@@ -2040,6 +2041,7 @@
     };
 
     window.nav = (id, saveHistory = true) => {
+        endSelection();
         if (typeof window.toggleMobileMenu === 'function') window.toggleMobileMenu(false);
         if (saveHistory) {
             const currentTop = state.navHistory[state.navHistory.length - 1];
@@ -2070,6 +2072,7 @@
     const closeTopLayer = () => {
         const modal = [...document.querySelectorAll('.modal')].find(m => m.style.display === 'block' && m.id !== 'modal-auth');
         if (modal) { window.closeModal(modal.id); return true; }
+        if (selection) { endSelection(); return true; }
         if (sessionEl('member-session') && !sessionEl('member-session').hidden) { window.closeMemberSession(); return true; }
         if (document.body.classList.contains('member-portal-active')) {
             if (activeMemberPortalTab === 'overview') return false;
@@ -2163,6 +2166,7 @@
             showToast("Bu ay için ölçüm zorunludur! Lütfen önce ölçüm kaydedin.", 'error');
             return;
         }
+        endSelection();
         withViewTransition(() => {
             document.querySelectorAll('.tab-content').forEach(c => {
                 c.classList.remove('active');
@@ -2596,7 +2600,7 @@
                         </div>
                         <div id="food-group-${alt.replace(/[^a-zA-Z0-9]/g, '')}" class="acc-body grid">
                             ${displayList.map(f => `
-                                <div class="card">
+                                <div class="card" data-select="master_besinler:${f.id}">
                                     <h3>${escapeHtml(f.ad)}</h3>
                                     <p style="font-size:0.8rem; color:var(--text-dim); margin-bottom:0.5rem;">${escapeHtml(f.porsiyon)}</p>
                                     <div style="display:flex; justify-content:space-between; font-size:0.8rem; padding:0.5rem; background:rgba(0,0,0,0.2); border-radius:4px;">
@@ -2662,16 +2666,6 @@
         window.closeModal('modal-new-food');
     };
 
-    window.deleteFood = async (id) => {
-        if (confirm("Silinsin mi?")) {
-            const oldData = state.foods.find(f => f.id == id);
-            const result = await dataService.mutate('master_besinler', 'delete', null, { id });
-            if (result.error) throw result.error;
-            window.pushToUndoLog('DELETE', 'master_besinler', oldData, null, `Besin Silindi: ${oldData.ad}`);
-            await sync();
-        }
-    };
-
     window.renderDietHistory = () => {
         const container = document.getElementById('diet-history-tree');
         if (!container) return;
@@ -2684,7 +2678,7 @@
                 tCal += m.kalori || 0; tPro += m.protein || 0; tCarb += m.karbonhidrat || 0; tFat += m.yag || 0;
             });
             return `
-            <div class="card mt-1" onclick="window.showDietDetail(${d.id})" style="cursor:pointer;">
+            <div class="card mt-1" data-select="beslenme_planlari:${d.id}" onclick="window.showDietDetail(${d.id})" style="cursor:pointer;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <div><div class="workout-meta">${new Date(d.tarih).toLocaleDateString('tr-TR')}</div><h3>${escapeHtml(d.plan_adi)}</h3></div>
                     <div class="card-actions">
@@ -3096,17 +3090,6 @@
         } catch (err) { console.error("Beslenme detayı açılırken hata:", err); }
     };
 
-    window.deleteDietPlan = async (id) => {
-        if (confirm("Silinsin mi?")) {
-            const oldData = state.diets.find(d => d.id == id);
-            const result = await dataService.mutate('beslenme_planlari', 'delete', null, { id });
-            if (result.error) throw result.error;
-            window.pushToUndoLog('DELETE', 'beslenme_planlari', oldData, null, `Plan Silindi: ${oldData.plan_adi}`);
-            await notifyMember(oldData.member_id, 'Beslenme planı', 'Bir beslenme planınız kaldırıldı.');
-            await sync();
-        }
-    };
-
     const PENDING_STATE_KEYS = {
         uyeler: 'members', programlar: 'programs', olcumler: 'measurements', antrenmanlar: 'workouts', dokumanlar: 'documents',
         weekly_program_schedule: 'schedules', master_egzersizler: 'exercises', master_besinler: 'foods', beslenme_planlari: 'diets',
@@ -3346,7 +3329,7 @@
                     const invalidLabel = hasInvalidTime ? 'Saat bilgisi geçersiz, düzenlenmesi gerekiyor.' : '';
                     const displayStart = isValidScheduleTime(item.start_time) ? item.start_time.slice(0, 5) : '--:--';
                     const displayEnd = isValidScheduleTime(item.end_time) ? ` - ${item.end_time.slice(0, 5)}` : '';
-                    return `<button class="weekly-schedule-entry${hasConflict ? ' is-conflict' : ''}${hasInvalidTime ? ' is-invalid' : ''}" type="button"
+                    return `<button class="weekly-schedule-entry${hasConflict ? ' is-conflict' : ''}${hasInvalidTime ? ' is-invalid' : ''}" type="button" data-select="weekly_program_schedule:${item.id}"
                         aria-label="${escapePortalText(`${displayStart} ${member?.ad_soyad || 'Üye bulunamadı'} ${item.branch || ''} ${conflictLabel} ${invalidLabel}`)}"
                         title="${escapePortalText(`${conflictLabel} ${invalidLabel}`.trim())}"
                         onclick="window.openScheduleEditor(${item.id})">
@@ -3399,7 +3382,8 @@
     }
 
     function findScheduleConflict(candidateRows, excludedId = '') {
-        const existing = (state.schedules || []).filter(item => String(item.id) !== String(excludedId));
+        const excluded = [excludedId].flat().map(String);
+        const existing = (state.schedules || []).filter(item => !excluded.includes(String(item.id)));
         for (const row of candidateRows) {
             const candidate = { ...row, member_id: row.member_id };
             const conflict = existing.find(item => schedulesOverlap(candidate, item));
@@ -3518,24 +3502,52 @@
     window.deleteScheduleEntry = async () => {
         const id = document.getElementById('schedule-id').value;
         if (!id || !confirm('Bu seans çizelgeden silinsin mi?')) return;
-        const deletedEntry = state.schedules.find(item => String(item.id) === String(id));
-        const { error } = await dataService.mutate('weekly_program_schedule', 'delete', null, { id });
-        if (error) {
-            handleError(error, 'Schedule delete');
-            showToast(`Seans silinemedi: ${trMessage(error)}`, 'error');
-            return;
+        if (await removeRows('weekly_program_schedule', [id])) window.closeModal('modal-schedule');
+    };
+
+    // Several sessions at once: only the chosen fields change; a new start time keeps each session's length.
+    window.openScheduleBulk = (ids) => {
+        const keep = '<option value="">Aynı kalsın</option>';
+        document.getElementById('bulk-title').textContent = `${ids.length} seansı düzenle`;
+        document.getElementById('bulk-day').innerHTML = keep + scheduleDayOptions('');
+        document.getElementById('bulk-start').innerHTML = keep + scheduleTimes.map(time => `<option value="${time}">${time}</option>`).join('');
+        document.getElementById('bulk-branch').innerHTML = keep + scheduleBranchOptions('');
+        document.getElementById('modal-schedule-bulk').dataset.ids = ids.join(',');
+        window.openModal('modal-schedule-bulk');
+    };
+    window.saveScheduleBulk = (e) => whileSaving(e, async () => {
+        e.preventDefault();
+        const ids = document.getElementById('modal-schedule-bulk').dataset.ids.split(',');
+        const [day, start, branch] = ['bulk-day', 'bulk-start', 'bulk-branch'].map(id => document.getElementById(id).value);
+        if (!day && !start && !branch) return showToast('Değiştirmek istediğiniz en az bir alan seçin.', 'error');
+        const clock = minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+        const before = state.schedules.filter(item => ids.includes(String(item.id)));
+        const rows = before.map(item => ({
+            id: item.id, member_id: item.member_id, trainer_id: item.trainer_id, notes: item.notes,
+            day_of_week: day ? Number(day) : item.day_of_week,
+            start_time: start || item.start_time,
+            end_time: start ? clock(timeToMinutes(start) + (isValidScheduleTime(item.start_time) ? scheduleEndMinutes(item) - timeToMinutes(item.start_time) : 30)) : item.end_time,
+            branch: branch || item.branch,
+            updated_at: new Date().toISOString()
+        }));
+        if (rows.some(row => row.end_time && !isValidScheduleTime(row.end_time))) return showToast('Bu başlangıç saatiyle bir seans gece yarısını geçiyor.', 'error');
+        const conflict = findScheduleConflict(rows, ids);
+        if (conflict) {
+            const who = state.members.find(member => member.id == conflict.member_id)?.ad_soyad || 'Üye';
+            return showToast(`Çakışma: ${who}, ${getScheduleDayName(conflict.day_of_week)} ${conflict.start_time.slice(0, 5)}. Hiçbir seans değiştirilmedi.`, 'error');
         }
-        if (deletedEntry) {
-            await createScheduleNotification({
-                memberId: deletedEntry.member_id,
-                scheduleId: null, // the row is already gone: a reference to it is rejected by the database
-                action: 'deleted',
-                message: `${getScheduleDayName(deletedEntry.day_of_week)} günü ${deletedEntry.start_time.slice(0, 5)} ${deletedEntry.branch} seansı kaldırıldı.`
-            });
+        const { error } = await dataService.mutate('weekly_program_schedule', 'upsert', rows);
+        if (error) return showToast(`Çizelge kaydedilemedi: ${trMessage(error)}`, 'error');
+        before.forEach(item => window.pushToUndoLog('UPDATE', 'weekly_program_schedule', item, rows.find(row => row.id === item.id), `Seans: ${getScheduleDayName(item.day_of_week)} ${item.start_time.slice(0, 5)}`));
+        for (const memberId of new Set(rows.map(row => row.member_id))) {
+            const own = rows.filter(row => row.member_id === memberId);
+            await createScheduleNotification({ memberId, scheduleId: own.length > 1 ? null : own[0].id, action: 'updated',
+                message: own.length > 1 ? `${own.length} seansınız güncellendi.` : `${getScheduleDayName(own[0].day_of_week)} günü ${own[0].start_time.slice(0, 5)} ${own[0].branch} seansı.` });
         }
         await sync();
-        window.closeModal('modal-schedule');
-    };
+        window.closeModal('modal-schedule-bulk');
+        showToast(`${rows.length} seans güncellendi.`, 'success');
+    });
 
     function renderAssessmentAdmin() {
         const container = document.getElementById('assessment-admin-list');
@@ -3710,7 +3722,7 @@
                             if (g.japaneseName) tagsHtml += `<span class="tag secondary">日本語: ${escapeHtml(g.japaneseName)}</span>`;
 
                             return `
-                            <div class="card">
+                            <div class="card" data-select="master_egzersizler:${ex.id}">
                                 <h3>${escapeHtml(ex.ad)}</h3>
                                 <div class="tags-container">${tagsHtml}</div>
                                 <div class="card-actions mt-1">
@@ -3748,7 +3760,7 @@
                     </div>
                     <div id="br-${escapeHtml(br.replace(/\s+/g, '-'))}" class="acc-body grid">
                         ${myProgs.map(p => `
-                            <div class="card" onclick="window.showProgramDetail(${p.id})">
+                            <div class="card" data-select="programlar:${p.id}" onclick="window.showProgramDetail(${p.id})">
                                 <h3>${escapeHtml(p.program_adi)}</h3>
                                 <div class="card-actions">
                                     <button class="btn-edit" aria-label="Düzenle" onclick="event.stopPropagation(); window.editProgram(${p.id})"></button>
@@ -3840,7 +3852,7 @@
                 </span>`;
             }).join('');
             return `
-            <div class="card mt-1 measurement-history-card" onclick="window.showMeasurementDetail(${m.id})">
+            <div class="card mt-1 measurement-history-card" data-select="olcumler:${m.id}" onclick="window.showMeasurementDetail(${m.id})">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <h3>${new Date(m.tarih).toLocaleDateString('tr-TR')}</h3>
                     <div class="card-actions">
@@ -3880,7 +3892,7 @@
         if (repeatButton) repeatButton.hidden = myW.length === 0;
         if (myW.length === 0) { container.innerHTML = '<div class="no-results mt-1">Antrenman yok.</div>'; return; }
         container.innerHTML = myW.map(w => `
-            <div class="workout-item" onclick="window.showWorkoutDetail(${w.id})" style="cursor:pointer;">
+            <div class="workout-item" data-select="antrenmanlar:${w.id}" onclick="window.showWorkoutDetail(${w.id})" style="cursor:pointer;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <div><div class="workout-meta">${new Date(w.tarih).toLocaleDateString('tr-TR')}</div><h3>${escapeHtml(w.sablon)}</h3></div>
                     <div class="card-actions">
@@ -3898,11 +3910,11 @@
         const myCloudFiles = (state.cloudFiles || []).filter(f => !myDocs.some(d => d.yol === `${state.activeMemberId}/${f.name}`));
 
         let html = myDocs.map(d => `
-            <div class="doc-card">
+            <div class="doc-card" data-select="dokumanlar:${d.id}">
                 <div class="doc-info"><h4>${escapeHtml(d.adi)}</h4><span>${escapeHtml(d.tip || 'Dosya')}</span></div>
                 <div class="doc-actions">
                     <button onclick="window.viewDocument(${jsAttr(d.yol)})" class="btn-view" aria-label="Görüntüle"></button>
-                    <button onclick="window.deleteDocument(${d.id}, ${jsAttr(d.yol)})" class="btn-delete" aria-label="Sil"></button>
+                    <button onclick="window.deleteDocument(${d.id})" class="btn-delete" aria-label="Sil"></button>
                 </div>
             </div>
         `).join('');
@@ -5359,10 +5371,171 @@ window.editMeasurement = (id) => {
 };
 
     // --- DELETES ---
-    window.deleteWorkout = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.workouts.find(w => w.id == id); const result = await dataService.mutate('antrenmanlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'antrenmanlar', oldData, null, `Antrenman Silindi: ${oldData.sablon}`); await notifyMember(oldData.member_id, 'Antrenman', 'Bir antrenmanınız kaldırıldı.'); await sync(); } };
-    window.deleteMeasurement = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.measurements.find(m => m.id == id); const result = await dataService.mutate('olcumler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'olcumler', oldData, null, `Ölçüm Silindi`); await notifyMember(oldData.member_id, 'Ölçüm', 'Bir ölçümünüz kaldırıldı.'); await sync(); } };
-    window.deleteExercise = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.exercises.find(e => e.id == id); const result = await dataService.mutate('master_egzersizler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'master_egzersizler', oldData, null, `Egzersiz Silindi: ${oldData.ad}`); await sync(); } };
-    window.deleteProgram = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.programs.find(p => p.id == id); const result = await dataService.mutate('programlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'programlar', oldData, null, `Şablon Silindi: ${oldData.program_adi}`); await sync(); } };
+    // --- Deleting rows, one or many at once ---
+    // told: what the client reads (one message per client and delete); label: the line in the undo list.
+    const ROW_KINDS = {
+        antrenmanlar: { key: 'workouts', label: row => `Antrenman Silindi: ${row.sablon}`, told: ['Antrenman', 'Bir antrenmanınız kaldırıldı.', 'antrenmanınız kaldırıldı.'] },
+        olcumler: { key: 'measurements', label: () => 'Ölçüm Silindi', told: ['Ölçüm', 'Bir ölçümünüz kaldırıldı.', 'ölçümünüz kaldırıldı.'], edit: id => window.editMeasurement(id) },
+        beslenme_planlari: { key: 'diets', label: row => `Plan Silindi: ${row.plan_adi}`, told: ['Beslenme planı', 'Bir beslenme planınız kaldırıldı.', 'beslenme planınız kaldırıldı.'] },
+        dokumanlar: { key: 'documents', label: row => `Döküman Silindi: ${row.adi}`, told: ['Belge', 'Bir belgeniz kaldırıldı.', 'belgeniz kaldırıldı.'] },
+        master_egzersizler: { key: 'exercises', label: row => `Egzersiz Silindi: ${row.ad}`, edit: id => window.editExercise(id) },
+        master_besinler: { key: 'foods', label: row => `Besin Silindi: ${row.ad}`, edit: id => window.editFood(id) },
+        programlar: { key: 'programs', label: row => `Şablon Silindi: ${row.program_adi}`, edit: id => window.editProgram(id) },
+        weekly_program_schedule: {
+            key: 'schedules', label: row => `Seans Silindi: ${getScheduleDayName(row.day_of_week)} ${row.start_time.slice(0, 5)}`, told: ['', '', 'seansınız kaldırıldı.'],
+            edit: id => window.openScheduleEditor(id), editMany: ids => window.openScheduleBulk(ids)
+        }
+    };
+    // The record first; the file is only removed once the record is gone.
+    const removeDocument = async (row) => {
+        const { data, error } = await supabase.from('dokumanlar').delete().eq('id', row.id).select('id');
+        if (error) return error;
+        if (!data?.length) return new Error('kayıt bulunamadı veya yetki yok');
+        const { error: fileError } = await supabase.storage.from('dokumanlar').remove([row.yol.split('/').map(seg => encodeURIComponent(seg)).join('/')]);
+        if (fileError) {
+            handleError(fileError, 'DeleteDocFile');
+            showToast(`Döküman kaydı silindi ancak dosya buluttan silinemedi: ${trMessage(fileError)}. Bulut listesinden tekrar silmeyi deneyin.`, 'error');
+        }
+        return null;
+    };
+    const removeRows = async (table, ids) => {
+        const kind = ROW_KINDS[table];
+        const removed = [], errors = [];
+        for (const id of ids) {
+            const row = state[kind.key].find(item => String(item.id) === String(id));
+            if (!row) continue; // already gone
+            const error = table === 'dokumanlar' ? await removeDocument(row).catch(problem => problem) : (await dataService.mutate(table, 'delete', null, { id })).error;
+            if (error) { handleError(error, `Delete ${table}`); errors.push(error); continue; }
+            window.pushToUndoLog('DELETE', table, row, null, kind.label(row));
+            removed.push(row);
+        }
+        if (kind.told) {
+            for (const memberId of new Set(removed.map(row => row.member_id))) {
+                const own = removed.filter(row => row.member_id === memberId);
+                if (table === 'weekly_program_schedule') await createScheduleNotification({
+                    memberId, action: 'deleted', // without the session's id: the row is already gone, a reference to it is rejected by the database
+                    message: own.length > 1 ? `${own.length} ${kind.told[2]}` : `${getScheduleDayName(own[0].day_of_week)} günü ${own[0].start_time.slice(0, 5)} ${own[0].branch} seansı kaldırıldı.`
+                });
+                else await notifyMember(memberId, kind.told[0], own.length > 1 ? `${own.length} ${kind.told[2]}` : kind.told[1]);
+            }
+        }
+        if (errors.length) showToast(`${errors.length} kayıt silinemedi: ${trMessage(errors[0])}`, 'error');
+        try { await sync(); } catch (error) { handleError(error, 'Delete sync'); }
+        return !errors.length;
+    };
+    const removeOne = (table, question = 'Silinsin mi?') => async id => { if (confirm(question)) await removeRows(table, [id]); };
+    window.deleteWorkout = removeOne('antrenmanlar');
+    window.deleteMeasurement = removeOne('olcumler');
+    window.deleteDietPlan = removeOne('beslenme_planlari');
+    window.deleteExercise = removeOne('master_egzersizler');
+    window.deleteFood = removeOne('master_besinler');
+    window.deleteProgram = removeOne('programlar');
+    window.deleteDocument = removeOne('dokumanlar', 'Döküman silinsin mi?');
+
+    // --- Selecting several rows: hold one, or press "Seç" ---
+    // Rows carry data-select="table:id"; the lists are redrawn often, so what is selected lives here and is painted onto the rows.
+    let selection = null;
+    const selectBar = document.createElement('div');
+    selectBar.className = 'select-bar';
+    selectBar.hidden = true;
+    selectBar.setAttribute('role', 'toolbar');
+    selectBar.setAttribute('aria-label', 'Seçim');
+    selectBar.innerHTML = `<strong aria-live="polite"></strong>
+        <button type="button" class="btn-secondary" data-do="edit">Düzenle</button>
+        <button type="button" class="btn-secondary select-remove" data-do="remove">Sil</button>
+        <button type="button" class="btn-secondary" data-do="cancel">Vazgeç</button>`;
+    document.body.appendChild(selectBar);
+    const paintSelection = () => {
+        document.querySelectorAll('[data-select]').forEach(row => {
+            const [table, id] = row.dataset.select.split(':');
+            const selectable = selection?.table === table;
+            row.classList.toggle('is-selected', selectable && selection.ids.has(id));
+            if (selectable) {
+                row.setAttribute('role', 'checkbox');
+                row.setAttribute('aria-checked', String(selection.ids.has(id)));
+                if (row.tagName !== 'BUTTON') row.tabIndex = 0;
+            } else if (row.getAttribute('role') === 'checkbox') {
+                ['role', 'aria-checked', 'tabindex'].forEach(name => row.removeAttribute(name));
+            }
+        });
+        document.body.classList.toggle('is-selecting', Boolean(selection));
+        selectBar.hidden = !selection;
+        if (!selection) return;
+        const kind = ROW_KINDS[selection.table], count = selection.ids.size;
+        selectBar.querySelector('strong').textContent = `${count} seçili`;
+        const edit = selectBar.querySelector('[data-do="edit"]');
+        edit.hidden = !kind.edit;
+        edit.disabled = !count || (count > 1 && !kind.editMany);
+        selectBar.querySelector('[data-do="remove"]').disabled = !count;
+    };
+    const repaint = new MutationObserver(paintSelection); // only childList is watched: painting changes attributes and does not trigger it
+    const startSelection = (table, id) => {
+        selection = { table, ids: new Set(id ? [id] : []) };
+        repaint.observe(document.getElementById('app-wrapper'), { childList: true, subtree: true });
+        paintSelection();
+    };
+    const endSelection = () => {
+        if (!selection) return;
+        selection = null;
+        repaint.disconnect();
+        paintSelection();
+    };
+    const toggleSelected = (row) => {
+        const id = row.dataset.select.split(':')[1];
+        if (!selection.ids.delete(id)) selection.ids.add(id);
+        paintSelection();
+    };
+    selectBar.addEventListener('click', async event => {
+        const action = event.target.closest('button')?.dataset.do;
+        if (!action || !selection) return;
+        const { table, ids: chosen } = selection;
+        const ids = [...chosen];
+        if (action === 'remove') {
+            if (!confirm(`${ids.length} kayıt silinsin mi?${table === 'dokumanlar' ? ' Dosyalar geri getirilemez.' : ''}`)) return;
+            endSelection();
+            if (await removeRows(table, ids)) showToast(`${ids.length} kayıt silindi.`, 'success');
+            return;
+        }
+        endSelection();
+        if (action === 'edit') ids.length > 1 ? ROW_KINDS[table].editMany(ids) : ROW_KINDS[table].edit(ids[0]);
+    });
+    (() => {
+        let hold = null, held = false, touch = false;
+        const release = () => { window.clearTimeout(hold?.timer); hold = null; };
+        document.addEventListener('pointerdown', event => {
+            held = false;
+            touch = event.pointerType !== 'mouse';
+            release();
+            const row = event.target.closest('[data-select]');
+            if (!row || selection || event.button || event.target.closest('.card-actions, .doc-actions')) return;
+            hold = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+                held = true; // the click that follows lifting the finger must not open the row
+                startSelection(...row.dataset.select.split(':'));
+                navigator.vibrate?.(15);
+            }, 500) };
+        });
+        document.addEventListener('pointermove', event => {
+            if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 10) release();
+        });
+        ['pointerup', 'pointercancel'].forEach(name => document.addEventListener(name, release));
+        document.addEventListener('contextmenu', event => { if (touch && event.target.closest('[data-select]')) event.preventDefault(); });
+        document.addEventListener('click', event => {
+            const start = event.target.closest('[data-select-start]');
+            if (start) return startSelection(start.dataset.selectStart);
+            const row = event.target.closest('[data-select]');
+            if (!held && (!selection || !row?.dataset.select.startsWith(`${selection.table}:`))) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (held) held = false;
+            else toggleSelected(row);
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (!selection) return;
+            if (event.key === 'Escape') return endSelection();
+            if ((event.key === ' ' || event.key === 'Enter') && event.target.matches('[data-select]:not(button)')) { event.preventDefault(); toggleSelected(event.target); }
+        });
+    })();
+
     // Deleting a client is permanent and complete (KVKK): the database removes all linked rows
     // (ON DELETE CASCADE), and their document files and login are removed here.
     // No undo entry: it could only restore the profile row. Recovery is from a backup.
@@ -5505,32 +5678,6 @@ window.editMeasurement = (id) => {
             showToast("Döküman yüklendi!", 'info');
             e.target.reset();
         } catch (err) { showToast("Hata: " + trMessage(err), 'error'); }
-    };
-
-    window.deleteDocument = async (id, path) => {
-        if (!confirm("Döküman silinsin mi?")) return;
-        const oldData = state.documents.find(d => d.id == id);
-        const encodedPath = path.split('/').map(seg => encodeURIComponent(seg)).join('/');
-        // Delete the record first; the file is only removed once the record is gone.
-        try {
-            const { data, error } = await supabase.from('dokumanlar').delete().eq('id', id).select('id');
-            if (error) throw error;
-            if (!data?.length) throw new Error('kayıt bulunamadı veya yetki yok');
-        } catch (e) {
-            handleError(e, 'DeleteDoc');
-            showToast(`Döküman silinemedi: ${trMessage(e)}`, 'error');
-            return;
-        }
-        if (oldData) window.pushToUndoLog('DELETE', 'dokumanlar', oldData, null, `Döküman Silindi: ${oldData.adi}`);
-        if (oldData) await notifyMember(oldData.member_id, 'Belge', 'Bir belgeniz kaldırıldı.');
-        try {
-            const { error } = await supabase.storage.from('dokumanlar').remove([encodedPath]);
-            if (error) throw error;
-        } catch (e) {
-            handleError(e, 'DeleteDocFile');
-            showToast(`Döküman kaydı silindi ancak dosya buluttan silinemedi: ${trMessage(e)}. Bulut listesinden tekrar silmeyi deneyin.`, 'error');
-        }
-        try { await sync(); } catch (e) { handleError(e, 'DeleteDoc sync'); }
     };
 
     // --- MEMBER PROFILE SYNC ---
