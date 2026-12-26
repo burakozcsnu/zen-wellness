@@ -82,11 +82,25 @@
                     targetWeight: older ? null : parseNumber(item.weight),
                     targetReps: parseNumber(older ? item.tekrar : item.reps),
                     targetSeconds: older ? null : parseNumber(item.sure),
-                    restSeconds: parseNumber(item.rest_seconds)
+                    restSeconds: parseNumber(item.rest_seconds),
+                    ...(item.vucut === true && { bodyweight: true }) // the weight is then only what was added (belt, vest)
                 });
             }
         });
         return result;
+    };
+
+    // A logged row does not say so itself: the plan it was started from knows whether the set is done with body weight.
+    const bodyweightLookup = workouts => {
+        const plans = new Map((workouts || []).map(workout => [String(workout.id), planSets(workout.setler)]));
+        return (session, stepIndex) => plans.get(String(session?.metadata?.workoutId))?.[stepIndex]?.bodyweight === true;
+    };
+
+    // Search text: İ/I/ı/i and accented letters all compare equal; every typed word must appear.
+    const searchKey = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ı/g, 'i');
+    const matchesSearch = (text, keyword) => {
+        const key = searchKey(text);
+        return searchKey(keyword).split(/\s+/).every(word => key.includes(word));
     };
 
     // Logged rows grouped by exercise (first appearance); the set number is the position inside the exercise.
@@ -122,11 +136,11 @@
 
     // Turkish number text: decimal comma, no trailing zeros.
     const formatNumber = value => String(Number(Number(value).toFixed(2))).replace('.', ',');
-    const formatSet = (weight, reps, seconds) => {
+    const formatSet = (weight, reps, seconds, bodyweight = false) => {
         const w = parseNumber(weight);
         const r = parseNumber(reps);
         const s = parseNumber(seconds);
-        const left = w ? `${formatNumber(w)} kg` : '';
+        const left = [bodyweight && 'Vücut ağırlığı', w && `${formatNumber(w)} kg`].filter(Boolean).join(' + ');
         let right = '';
         if (r !== null) right = left ? formatNumber(r) : `${formatNumber(r)} tekrar`;
         else if (s !== null) right = `${formatNumber(s)} sn`;
@@ -159,18 +173,19 @@
     // Sets from trainer-entered workouts and from client session steps, as one flat list.
     const performedSets = (workouts, sessions, steps) => {
         const result = [];
-        const add = (date, name, weight, reps) => {
-            if (date && (weight !== null || reps !== null)) result.push({ date, name, key: nameKey(name), weight, reps });
+        const isBodyweight = bodyweightLookup(workouts);
+        const add = (date, name, weight, reps, bodyweight) => {
+            if (date && (weight !== null || reps !== null)) result.push({ date, name, key: nameKey(name), weight, reps, ...(bodyweight && { bodyweight }) });
         };
         (workouts || []).forEach(workout => {
             const date = String(workout.tarih || '').slice(0, 10);
-            planSets(workout.setler).forEach(set => add(date, set.exerciseName, set.targetWeight, set.targetReps));
+            planSets(workout.setler).forEach(set => add(date, set.exerciseName, set.targetWeight, set.targetReps, set.bodyweight));
         });
         const byId = new Map((sessions || []).map(session => [String(session.id), session]));
         (steps || []).forEach(step => {
             const session = byId.get(String(step.workout_session_id));
             if (!step.completed || !session || (session.status !== 'completed' && session.status !== 'active')) return;
-            add(localDate(step.completed_at || session.started_at), step.exercise_name, parseNumber(step.weight), parseNumber(step.reps));
+            add(localDate(step.completed_at || session.started_at), step.exercise_name, parseNumber(step.weight), parseNumber(step.reps), isBodyweight(session, step.step_index));
         });
         return result;
     };
@@ -190,7 +205,7 @@
             if (!groups.has(set.key)) groups.set(set.key, []);
             groups.get(set.key).push(set);
         });
-        const e1rmOf = set => estimateOneRepMax(set.weight, set.reps);
+        const e1rmOf = set => set.bodyweight ? null : estimateOneRepMax(set.weight, set.reps); // added weight alone says nothing about a 1RM
         const records = [...groups.values()].map(list => {
             // Heaviest set; at equal weight the most reps (100 kg x 8 beats 100 kg x 3); then the earliest date.
             const top = list.reduce((best, set) => {
@@ -314,5 +329,5 @@
     };
 
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, assessmentSummary };
+        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, assessmentSummary };
 })();

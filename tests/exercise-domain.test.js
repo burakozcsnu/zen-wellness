@@ -98,6 +98,31 @@ test('formatSet writes sets the Turkish way', () => {
   assert.equal(d.formatSet('', '', ''), '');
 });
 
+test('body weight sets: planned, written and counted without a 1RM estimate', () => {
+  const setler = JSON.stringify([{ ad: 'Barfiks', set_no: 1, weight: '', reps: '8', vucut: true }, { ad: 'Barfiks', set_no: 2, weight: '10', reps: '5', vucut: true },
+    { ad: 'Squat', set_no: 1, weight: '60', reps: '5', vucut: false }]);
+  const plan = plain(d.planSets(setler));
+  assert.deepEqual(plan.map(row => [row.targetWeight, row.bodyweight]), [[null, true], [10, true], [60, undefined]]);
+  assert.equal(d.formatSet(null, 8, null, true), 'Vücut ağırlığı × 8');
+  assert.equal(d.formatSet('10', 5, null, true), 'Vücut ağırlığı + 10 kg × 5');
+  assert.equal(d.formatSet(null, null, 30, true), 'Vücut ağırlığı × 30 sn');
+  const session = { id: 7, status: 'completed', started_at: '2026-11-10T10:00:00', metadata: { workoutId: 1 } };
+  const step = { workout_session_id: 7, exercise_name: 'Barfiks', step_index: 1, weight: 10, reps: 5, completed: true, completed_at: '2026-11-10T10:05:00' };
+  const sets = d.performedSets([{ id: 1, tarih: '2026-11-09', setler }], [session], [step]);
+  assert.equal(sets.filter(row => row.bodyweight).length, 3, 'two planned sets and the logged one');
+  const records = d.personalRecords(sets, '2026-11-14');
+  assert.equal(records.find(row => row.name === 'Barfiks').bestE1rm, null);
+  assert.equal(records.find(row => row.name === 'Squat').bestE1rm.value, 70);
+});
+
+test('search ignores Turkish and English i differences, accents and word order', () => {
+  for (const [text, keyword] of [['İncir', 'incir'], ['Incline Press', 'incline'], ['Isırgan', 'isirgan'], ['Göğüs İtiş', 'gogus'], ['Barbell Incline Press', 'press INCLINE'], ['Yulaf', '']]) {
+    assert.equal(d.matchesSearch(text, keyword), true, `${text} / ${keyword}`);
+  }
+  assert.equal(d.matchesSearch('Yulaf', 'incir'), false);
+  assert.equal(d.matchesSearch(null, 'a'), false);
+});
+
 // --- Coach insights ---
 const set = (date, name, weight, reps) => ({ date, name, key: name.toLocaleLowerCase('tr'), weight, reps });
 const TODAY = '2026-11-14'; // a Saturday; its week starts Monday 2026-11-09

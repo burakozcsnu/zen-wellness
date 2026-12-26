@@ -57,7 +57,8 @@ const render = (name: string, trained: number, attended: number, schedules: any[
     return { text, html };
 };
 
-const sendAll = async () => {
+// With testTo, one example goes to that address only: no client is mailed, and its unsubscribe link carries no client.
+const sendAll = async (testTo?: string) => {
     const today = localDate(Date.now());
     const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS;
     const from = new Date(monday - 7 * DAY_MS).toISOString().slice(0, 10);
@@ -70,6 +71,7 @@ const sendAll = async () => {
     const out = new Set(optouts.map((row: any) => row.member_id));
     const result = { sent: 0, failed: 0 };
     for (const member of members) {
+        if (testTo && result.sent + result.failed) break;
         if (out.has(member.id) || !member.email) continue;
         try {
             const own = `member_id=eq.${member.id}`;
@@ -80,15 +82,15 @@ const sendAll = async () => {
                 db(`weekly_program_schedule?select=day_of_week,start_time,branch&${own}&order=day_of_week,start_time`)
             ]);
             const trained = new Set([...sessions.map((row: any) => localDate(Date.parse(row.started_at))), ...completions.map((row: any) => row.completion_date)]).size;
-            const query = `m=${member.id}&t=${await sign(String(member.id))}`;
+            const query = testTo ? '' : `m=${member.id}&t=${await sign(String(member.id))}`;
             const response = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
                 // A second run in the same week does not send the mail again (Resend remembers the key for 24 hours).
-                headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `weekly-${member.id}-${until}` },
+                headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', ...(!testTo && { 'Idempotency-Key': `weekly-${member.id}-${until}` }) },
                 body: JSON.stringify({
-                    from: sender, to: member.email, subject: 'Zen Wellness Club haftalık özetiniz',
+                    from: sender, to: testTo || member.email, subject: `${testTo ? '[TEST] ' : ''}Zen Wellness Club haftalık özetiniz`,
                     ...render(member.ad_soyad || '', trained, attendance.length, schedules, `${UNSUBSCRIBE_PAGE}?${query}`),
-                    headers: { 'List-Unsubscribe': `<${SELF}?${query}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+                    ...(!testTo && { headers: { 'List-Unsubscribe': `<${SELF}?${query}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } })
                 })
             });
             if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`);
@@ -121,5 +123,5 @@ Deno.serve(async request => {
         }
     }
     if (request.method !== 'POST' || request.headers.get('authorization') !== `Bearer ${cronSecret}`) return new Response('Unauthorized', { status: 401 });
-    return Response.json(await sendAll());
+    return Response.json(await sendAll(query.has('test') ? env('FORWARD_TO') : undefined));
 });

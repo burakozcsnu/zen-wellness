@@ -138,7 +138,7 @@ test.describe('coach insights', () => {
     const created = (await dbRows()).find(r => r.id !== todayWorkoutId);
     expect(created.sablon).toBe('E2E Bugün');
     // The form re-saves the parsed number: '110,0' comes back as '110'.
-    expect(JSON.parse(created.setler)).toEqual(todaySets.map(set => ({ ...set, weight: set.weight === '110,0' ? '110' : set.weight })));
+    expect(JSON.parse(created.setler)).toEqual(todaySets.map(set => ({ ...set, vucut: false, weight: set.weight === '110,0' ? '110' : set.weight })));
     expect([created.rpe, created.tempo, created.rest_seconds]).toEqual([8, '3010', 90]);
   });
 
@@ -172,7 +172,7 @@ test.describe('coach insights', () => {
     const rows = page.locator('#coach-insights .coach-record-row:visible');
     await expect(rows).toHaveCount(8);
     const more = page.getByRole('button', { name: 'Tümünü göster' });
-    expect((await more.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => (await more.boundingBox())?.height, { timeout: 5000 }).toBeGreaterThanOrEqual(44); // a refresh may be redrawing the card
     await more.click();
     await expect(rows).toHaveCount(10);
     await expect(more).toHaveCount(0);

@@ -43,10 +43,23 @@
         document.addEventListener('DOMContentLoaded', apply);
         apply();
     })();
+    // A login saved on this device: keep the start screen hidden from the first paint while it is checked (script.js brings it back if the login
+    // is no longer valid). Not for e-mail links and the application form, which need that screen.
+    (function () {
+        var html = document.documentElement;
+        try {
+            if (/[?&](reset|davet|basvuru)\b/.test(location.search) || /access_token|type=|davet|error/.test(location.hash)) return;
+            if (!Object.keys(localStorage).some(function (key) { return /^sb-.+-auth-token$/.test(key); })) return;
+        } catch (e) { return; /* storage blocked: no saved login */ }
+        html.classList.add('has-login');
+        setTimeout(function () { // no answer (very slow connection, failed script): never leave an empty screen
+            if (!document.body.matches('.portal-entered, .member-portal-active')) html.classList.remove('has-login');
+        }, 8000);
+    })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.140">
-    <script src="vendor/supabase.js?v=1.3.140"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.140"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.141">
+    <script src="vendor/supabase.js?v=1.3.141"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.141"></script>
     </head>
 
     <body class="dark-theme">
@@ -1042,9 +1055,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.140"></script>
-    <script src="exercise-domain.js?v=1.3.140"></script>
-    <script src="script.js?v=1.3.140"></script>
+    <script src="data-service.js?v=1.3.141"></script>
+    <script src="exercise-domain.js?v=1.3.141"></script>
+    <script src="script.js?v=1.3.141"></script>
 </body>
 
 </html>

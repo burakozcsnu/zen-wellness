@@ -48,7 +48,7 @@ test('client: every portal tab opens without errors', async ({ page, env, proble
 test('trainer: controls that have no visible text still have a name for screen readers', async ({ page, env }) => {
   await login(page, 'admin', env.adminEmail, env.adminPassword);
   await expect(page.locator('#app-wrapper')).toBeVisible({ timeout: 15000 });
-  await expect(page.locator('.fab')).toHaveAttribute('aria-label', 'Yeni kayıt ekle');
+  await expect(page.locator('.fab')).toHaveAttribute('aria-label', 'Yeni kayıt ekle', { timeout: 20000 }); // added once the login has been answered
   await expect(page.locator('#global-search-keyword')).toHaveAttribute('aria-label', 'Sistemde ara');
   const unnamed = await page.locator('select[id^="filter-"]').evaluateAll(list => list.filter(el => !el.getAttribute('aria-label')).map(el => el.id));
   expect(unnamed).toEqual([]);

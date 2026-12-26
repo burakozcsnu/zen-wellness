@@ -67,6 +67,53 @@ test.describe('sign in and out', () => {
   });
 });
 
+test.describe('start screen', () => {
+  // Records every painted frame from the first one, so a start screen that only flashes is caught too.
+  const watch = page => page.addInitScript(() => {
+    window.__seen = [];
+    const look = () => {
+      for (const id of ['brand-splash', 'modal-auth', 'app-wrapper']) {
+        const el = document.getElementById(id);
+        if (el && el.checkVisibility({ visibilityProperty: true }) && !window.__seen.includes(id)) window.__seen.push(id);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+
+  test('a saved login never shows the start screen, the login form or the other role\'s panel', async ({ page }) => {
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await watch(page);
+    await page.reload();
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    expect(await page.evaluate(() => window.__seen)).toEqual([]);
+  });
+
+  test('a saved login that is no longer valid brings the start screen back', async ({ page }) => {
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(name => /^sb-.+-auth-token$/.test(name));
+      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), expires_at: 1, refresh_token: 'gone' }));
+    });
+    await page.reload();
+    await expect(page.locator('#splash-login')).toBeVisible({ timeout: 15000 });
+    await expectSignedOut(page);
+  });
+
+  test('the login buttons use the brand copper in both themes', async ({ page }) => {
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme });
+      await page.goto('/');
+      await expect(page.locator('#splash-login')).toHaveCSS('background-color', 'rgb(228, 186, 148)');
+      await page.locator('#splash-login').click();
+      await page.mouse.move(0, 0); // the pointer may rest on the button that just appeared: hover has another colour
+      await expect(page.locator('#modal-auth button[type="submit"]')).toHaveCSS('background-color', 'rgb(228, 186, 148)');
+    }
+  });
+});
+
 test.describe('sign up and password reset', () => {
   test('a visitor can only apply for membership: no password, no account', async ({ page }) => {
     let sent, signups = 0;

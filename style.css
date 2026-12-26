@@ -256,6 +256,15 @@ canvas#mainChart {
 .stepper { display: flex; align-items: center; background: var(--bg); border-radius: 10px; overflow: hidden; }
 .btn-step { padding: 0.5rem; background: var(--border); border: none; color: white; width: 30px; cursor: pointer; }
 
+.exercise-picker { position: relative; scroll-margin-top: 1.5rem; }
+.exercise-picker input { font-weight: bold; box-sizing: border-box; }
+.exercise-results { position: absolute; top: 100%; left: 0; width: 100%; max-height: 220px; overflow-y: auto; z-index: 1000; box-sizing: border-box; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
+.exercise-results button { display: block; width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; text-align: left; color: var(--text); background: transparent; border: 0; border-bottom: 1px solid var(--border-soft); cursor: pointer; }
+.exercise-results button:hover, .exercise-results button:focus { background: var(--border-soft); }
+.exercise-results p { margin: 0; padding: 0.75rem; color: var(--text-dim); }
+.form-group .bodyweight-toggle { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; margin: 0; cursor: pointer; }
+.form-group .bodyweight-toggle input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--primary); }
+
 /* Accordion */
 .accordion { border: 1px solid var(--border); border-radius: 15px; overflow: hidden; margin-top: 1rem; }
 .acc-header { padding: 1.2rem; background: var(--surface); cursor: pointer; display: flex; justify-content: space-between; }
@@ -1454,14 +1463,19 @@ body.member-portal-active > .app-wrapper {
     min-width: 200px;
     min-height: 48px;
     padding: 0.7rem 1rem;
-    color: #050505;
-    background: #eeeeee;
-    border: 1px solid #ffffff;
-    border-radius: 8px;
+    border: 1px solid;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     font-weight: 700;
 }
-.splash-login:hover { background: #ffffff; }
+/* The start screen's buttons in the logo's copper, in both themes. */
+:root .brand-splash button.splash-login,
+:root .brand-splash button.btn-primary { color: #050505; background: var(--primary); border-color: var(--primary); box-shadow: none; }
+:root .brand-splash button.splash-login:hover,
+:root .brand-splash button.btn-primary:hover { background: var(--primary-strong); border-color: var(--primary-strong); }
+/* A saved login (class set in the page head): nothing is shown until its panel opens. */
+.has-login .brand-splash { display: none; }
+.has-login body:not(.portal-entered):not(.member-portal-active) > .app-wrapper { visibility: hidden; }
 .brand-splash:has(.splash-auth-panel[aria-hidden="false"]) .splash-login { display: none; }
 .brand-splash.is-hidden {
     pointer-events: none;
@@ -2461,7 +2475,6 @@ body:not(.portal-entered):not(.member-portal-active) .ios-hint { z-index: 10001;
 :root[data-theme="light"] .fab { background: var(--primary-strong); color: #ffffff; border-color: var(--primary-strong); box-shadow: 0 10px 24px rgba(60, 40, 20, 0.2); }
 :root[data-theme="light"] .btn-primary:hover,
 :root[data-theme="light"] .fab:hover { background: var(--primary); border-color: var(--primary); }
-:root[data-theme="light"] .brand-splash .btn-primary { color: #050505; }
 :root[data-theme="light"] .measurement-summary,
 :root[data-theme="light"] .last-perf-hint { background: var(--surface-soft); border-color: var(--border); }
 :root[data-theme="light"] .tag,

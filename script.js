@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.140';
+    const APP_VERSION = '1.3.141';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -56,7 +56,10 @@
         else return false;
         return true;
     };
+    // The page head hides the start screen while a saved login is checked; this brings it back.
+    const showStartScreen = () => document.documentElement.classList.remove('has-login');
     window.enterPortal = async () => {
+        showStartScreen();
         activeAuthMode = 'login';
         showAuthFields();
         showAuthError('');
@@ -271,6 +274,7 @@
         }
     };
     const exitAdminPortal = () => {
+        showStartScreen();
         state.navHistory = ['members-view'];
         portalTabTrail = [];
         document.body.classList.remove('member-portal-active');
@@ -366,6 +370,7 @@
         if (event === 'PASSWORD_RECOVERY') recoveryPending = true;
         // The reset link also signs the person in: ask for the new password instead of opening their panel.
         if (recoveryPending && ['PASSWORD_RECOVERY', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event)) {
+            showStartScreen();
             window.setTimeout(async () => {
                 if (inviteToken) {
                     const token_hash = inviteToken;
@@ -404,9 +409,11 @@
             window.setTimeout(() => {
                 if (isMemberSession(session)) enterMemberPortal();
                 else if (isAdminSession(session)) enterAdminPortal();
+                else showStartScreen();
             }, 0);
             return;
         }
+        if (event === 'INITIAL_SESSION' && !session) showStartScreen();
         if (event === 'SIGNED_IN' && window.location.hash.includes('access_token') && session) {
             if (isMemberSession(session)) enterMemberPortal();
             else if (isAdminSession(session)) enterAdminPortal();
@@ -772,7 +779,7 @@
         const todayDate = window.TrainerProDataService.localDate();
         const planSetText = set => {
             const first = window.TrainerProExerciseDomain.planSets([set])[0];
-            return first ? window.TrainerProExerciseDomain.formatSet(first.targetWeight, first.targetReps, first.targetSeconds) : '';
+            return first ? window.TrainerProExerciseDomain.formatSet(first.targetWeight, first.targetReps, first.targetSeconds, first.bodyweight) : '';
         };
         const dailyExercises = sortedWorkouts.flatMap(workout => {
             const sets = window.safeJSONParse(workout.setler, []);
@@ -2837,14 +2844,14 @@
     };
 
     window.searchFoodForDiet = (inputEl) => {
-        const keyword = inputEl.value.toLowerCase();
+        const keyword = inputEl.value;
         const resultsContainer = inputEl.nextElementSibling.nextElementSibling;
 
         if (keyword.length < 2) {
             resultsContainer.style.display = 'none';
             return;
         }
-        const matches = state.foods.filter(f => f.ad.toLowerCase().includes(keyword) || (f.tip && f.tip.toLowerCase().includes(keyword))).slice(0, 50);
+        const matches = state.foods.filter(f => window.TrainerProExerciseDomain.matchesSearch(`${f.ad} ${f.tip || ''}`, keyword)).slice(0, 50);
         if (matches.length === 0) {
             resultsContainer.innerHTML = '<div style="padding:0.5rem; color:var(--text-dim); font-size:0.8rem;">Sonuç bulunamadı.</div>';
         } else {
@@ -3827,9 +3834,10 @@
             .map(s => ({ s, steps: state.sessionSteps.filter(r => String(r.workout_session_id) === String(s.id)) }))
             .filter(item => item.steps.length)
             .sort((a, b) => new Date(b.s.started_at) - new Date(a.s.started_at)).slice(0, 5);
+        const isBodyweight = d.bodyweightLookup(state.workouts);
         const items = recent.map(({ s, steps }) => {
             const workout = state.workouts.find(w => String(w.id) === String(s.metadata && s.metadata.workoutId));
-            const lines = d.groupSteps(steps).map(g => `<div>${escapeHtml(g.exerciseName)}: ${g.sets.map(x => escapeHtml(d.formatSet(x.weight, x.reps, x.durationSeconds))).join(' · ')}</div>`).join('');
+            const lines = d.groupSteps(steps).map(g => `<div>${escapeHtml(g.exerciseName)}: ${g.sets.map(x => escapeHtml(d.formatSet(x.weight, x.reps, x.durationSeconds, isBodyweight(s, x.stepIndex)))).join(' · ')}</div>`).join('');
             return `<div class="workout-item"><div class="workout-meta">${new Date(s.started_at).toLocaleString('tr-TR')}${s.status === 'active' ? ' · Devam ediyor' : ''} · ${steps.length} set</div><h3>${escapeHtml((workout && workout.sablon) || 'Antrenman')}</h3>${lines}</div>`;
         }).join('');
         card.innerHTML = `<h3>Danışan kayıtları</h3>${items || '<div class="no-results mt-1">Danışan henüz antrenman kaydı girmedi.</div>'}`;
@@ -4324,13 +4332,10 @@ window.editMeasurement = (id) => {
         sets.forEach(set => {
             if (!wrapper || set.ad !== current) {
                 current = set.ad;
-                window.addSetRowToWorkout();
-                wrapper = [...document.querySelectorAll('.set-row-wrapper')].pop();
+                window.addSetRowToWorkout(set.ad);
+                wrapper = [...document.querySelectorAll('#set-rows-container .set-row-wrapper')].pop();
                 wrapper.querySelector('.sets-container').innerHTML = '';
-                const select = wrapper.querySelector('.s-name');
-                // An exercise deleted from the catalog still has to round-trip.
-                if (set.ad && ![...select.options].some(o => o.value === set.ad)) select.add(new Option(set.ad, set.ad));
-                select.value = set.ad || '';
+                if (set.vucut !== undefined) wrapper.querySelector('.s-bodyweight').checked = set.vucut; // older workouts keep the exercise's default
             }
             // Number inputs blank a decimal comma ("110,5"), so stored text is parsed first; legacy rows hold `set` sets of `tekrar`.
             const values = { weight: num(set.weight) ?? '', reps: num(set.reps ?? set.tekrar) ?? '', sure: num(set.sure) ?? '', tip: set.tip };
@@ -4349,7 +4354,7 @@ window.editMeasurement = (id) => {
         setDiv.innerHTML = `
             <div class="grid" style="grid-template-columns: 2fr 2fr 1.5fr 2fr 1.5fr; gap:0.5rem; align-items:end;">
                 <div class="form-group" style="margin:0;">
-                    <label style="display:block; margin-bottom:0.1rem; color:var(--text-dim); font-size:0.7rem;">Ağırlık (kg)</label>
+                    <label class="s-weight-label" style="display:block; margin-bottom:0.1rem; color:var(--text-dim); font-size:0.7rem;">Ağırlık (kg)</label>
                     <input type="number" step="0.5" class="s-weight" aria-label="Ağırlık (kg)" required style="width:100%; text-align:center; padding:0.4rem; border-radius:4px;" value="${vals.weight ?? ''}">
                 </div>
                 <div class="form-group" style="margin:0;">
@@ -4383,7 +4388,75 @@ window.editMeasurement = (id) => {
         if (vals.tip) {
             setDiv.querySelector('.s-tip').value = vals.tip;
         }
+        window.applyBodyweight(container.closest('.set-row-wrapper'));
     };
+    // With body weight the kg field is optional and holds only what is added (belt, vest).
+    window.applyBodyweight = (wrapper) => {
+        const bodyweight = wrapper.querySelector('.s-bodyweight').checked;
+        wrapper.querySelectorAll('.s-weight').forEach(input => {
+            input.required = !bodyweight;
+            input.setAttribute('aria-label', bodyweight ? 'Ek ağırlık (kg)' : 'Ağırlık (kg)');
+        });
+        wrapper.querySelectorAll('.s-weight-label').forEach(label => { label.textContent = bodyweight ? 'Ek (kg)' : 'Ağırlık (kg)'; });
+    };
+
+    // --- Exercise search box, used by the workout form and the template form ---
+    const exercisePicker = (className, name) => `
+        <div class="exercise-picker">
+            <input type="text" class="ex-select ${className} w-full" aria-label="Egzersiz" placeholder="Egzersiz ara..." autocomplete="off" required value="${escapeHtml(name)}"
+                onfocus="this.select(); window.searchExercise(this, '')" oninput="window.searchExercise(this)" onkeydown="window.exerciseSearchKey(event)">
+            <div class="exercise-results" onmousedown="event.preventDefault()" hidden></div>
+        </div>`;
+    window.searchExercise = (input, keyword = input.value) => {
+        const d = window.TrainerProExerciseDomain;
+        const found = state.exercises.filter(ex => d.matchesSearch(`${ex.ad} ${d.normalize(ex).muscles.join(' ')}`, keyword))
+            .sort((a, b) => d.matchesSearch(b.ad, keyword) - d.matchesSearch(a.ad, keyword)); // name matches before muscle matches
+        const results = input.nextElementSibling;
+        results.innerHTML = found.map(ex => `<button type="button" onclick="window.pickExercise(this)">${escapeHtml(ex.ad)}</button>`).join('') || '<p>Sonuç bulunamadı.</p>';
+        results.scrollTop = 0;
+        const opening = results.hidden;
+        results.hidden = false;
+        if (opening) input.parentElement.scrollIntoView({ block: 'start' }); // room for the list below the box, also above a phone's keyboard
+        // Free text would be saved as an exercise nobody has: only a name from the list is accepted. An untouched name (opened list) stays valid.
+        if (keyword) input.setCustomValidity(state.exercises.some(ex => ex.ad === input.value) ? '' : 'Listeden bir egzersiz seçin.');
+    };
+    const setExercise = (input, name) => {
+        input.value = name;
+        input.setCustomValidity('');
+        const wrapper = input.closest('.set-row-wrapper');
+        const bodyweight = wrapper.querySelector('.s-bodyweight');
+        if (!bodyweight) return;
+        const exercise = state.exercises.find(ex => ex.ad === name);
+        bodyweight.checked = Boolean(exercise) && window.TrainerProExerciseDomain.matchesFilters(exercise, { equipment: 'Vücut ağırlığı' });
+        window.applyBodyweight(wrapper);
+    };
+    window.pickExercise = (button) => {
+        const results = button.parentElement;
+        setExercise(results.previousElementSibling, button.textContent);
+        results.previousElementSibling.focus();
+        results.hidden = true;
+    };
+    window.exerciseSearchKey = (event) => {
+        const results = event.target.nextElementSibling;
+        if (results.hidden) return;
+        if (event.key === 'Enter') { // picks the first match instead of submitting the form
+            event.preventDefault();
+            if (event.target.value) results.querySelector('button')?.click();
+        } else if (event.key === 'Escape') { // closes the list, not the whole window
+            event.preventDefault();
+            event.stopPropagation();
+            results.hidden = true;
+        }
+    };
+    document.addEventListener('focusout', event => {
+        const picker = event.target.closest?.('.exercise-picker');
+        if (!picker || picker.contains(event.relatedTarget)) return;
+        picker.querySelector('.exercise-results').hidden = true;
+        const input = picker.querySelector('input');
+        const d = window.TrainerProExerciseDomain;
+        const typed = input.validity.customError && state.exercises.find(ex => d.searchKey(ex.ad) === d.searchKey(input.value.trim()));
+        if (typed) setExercise(input, typed.ad); // the full name typed in another spelling counts as chosen
+    });
 
     // Kopyalama Butonunu Tetikleyen Fonksiyon
     window.duplicateSet = (btn) => {
@@ -4418,10 +4491,8 @@ window.editMeasurement = (id) => {
 
             <div class="form-group" style="margin-bottom:0.8rem; padding-right: 30px;">
                 <label style="display:block; margin-bottom:0.2rem; color:var(--text-dim); font-size:0.8rem;">Egzersiz</label>
-                <select class="ex-select s-name w-full" aria-label="Egzersiz" required style="font-weight:bold;">
-                    <option value="">Seç...</option>
-                    ${state.exercises.map(ex => `<option value="${escapeHtml(ex.ad)}">${escapeHtml(ex.ad)}</option>`).join('')}
-                </select>
+                ${exercisePicker('s-name', '')}
+                <label class="bodyweight-toggle"><input type="checkbox" class="s-bodyweight" onchange="window.applyBodyweight(this.closest('.set-row-wrapper'))"> Vücut ağırlığı</label>
             </div>
 
             <!-- İçine Setlerin Ekleneceği Alan -->
@@ -4434,10 +4505,7 @@ window.editMeasurement = (id) => {
 
         container.appendChild(wrapper);
 
-        if(exName) {
-            const s = wrapper.querySelector('.s-name');
-            s.value = exName;
-        }
+        if(exName) setExercise(wrapper.querySelector('.s-name'), exName);
 
         // Blok oluşturulur oluşturulmaz varsayılan olarak 1. Seti içine ekle
         window.addSingleSet(wrapper.querySelector('.sets-container'));
@@ -4450,6 +4518,7 @@ window.editMeasurement = (id) => {
         // 1. Ana egzersiz bloklarını dön
         document.querySelectorAll('.set-row-wrapper').forEach(wrapper => {
             const exName = wrapper.querySelector('.s-name').value;
+            const vucut = wrapper.querySelector('.s-bodyweight').checked;
 
             // 2. O egzersiz bloğunun içindeki TÜM set satırlarını bul ve sırayla ekle
             wrapper.querySelectorAll('.single-set-row').forEach((setRow, index) => {
@@ -4457,6 +4526,7 @@ window.editMeasurement = (id) => {
                     ad: exName,
                     set_no: index + 1, // Set numarasını 1, 2, 3 diye otomatik belirler
                     weight: setRow.querySelector('.s-weight').value,
+                    vucut,
                     reps: setRow.querySelector('.s-reps').value,
                     sure: setRow.querySelector('.s-sure').value,
                     tip: setRow.querySelector('.s-tip').value,
@@ -4737,11 +4807,11 @@ window.editMeasurement = (id) => {
     const sessionRowMarkup = (set, step, last) => {
         const d = sessionDomain();
         const i = set.stepIndex;
-        const target = d.formatSet(set.targetWeight, set.targetReps, set.targetSeconds);
-        const lastText = last ? d.formatSet(last.weight, last.reps, last.durationSeconds) : '';
+        const target = d.formatSet(set.targetWeight, set.targetReps, set.targetSeconds, set.bodyweight);
+        const lastText = last ? d.formatSet(last.weight, last.reps, last.durationSeconds, set.bodyweight) : '';
         const head = `<div class="session-set-head"><strong>Set ${set.setNo}</strong>${target ? `<span>Hedef: ${target}</span>` : ''}${lastText ? `<span>Geçen sefer: ${lastText}</span>` : ''}</div>`;
         if (step && !sessionUi.editing.has(i)) {
-            return `<li class="session-set is-done" data-step="${i}">${head}<div class="session-set-done"><span>✓ ${d.formatSet(step.weight, step.reps, step.duration_seconds)}</span><button type="button" class="btn-secondary session-edit" onclick="window.editSessionSet(${i})">Düzelt</button></div></li>`;
+            return `<li class="session-set is-done" data-step="${i}">${head}<div class="session-set-done"><span>✓ ${d.formatSet(step.weight, step.reps, step.duration_seconds, set.bodyweight)}</span><button type="button" class="btn-secondary session-edit" onclick="window.editSessionSet(${i})">Düzelt</button></div></li>`;
         }
         const num = value => (value === null || value === undefined ? '' : d.formatNumber(value));
         const source = step
@@ -4752,7 +4822,7 @@ window.editMeasurement = (id) => {
         const second = isTimedSet(set)
             ? sessionFieldMarkup(i, 's', 'Süre (sn)', 'numeric', 'Süreyi azalt', 'Süreyi artır', draft.s)
             : sessionFieldMarkup(i, 'r', 'Tekrar', 'numeric', 'Tekrarı azalt', 'Tekrarı artır', draft.r);
-        return `<li class="session-set" data-step="${i}">${head}<div class="session-fields">${sessionFieldMarkup(i, 'w', 'Ağırlık (kg)', 'decimal', 'Ağırlığı azalt', 'Ağırlığı artır', draft.w)}${second}</div><div class="session-set-actions"><button type="button" class="btn-primary session-save" onclick="window.saveSessionSet(${i})">Tamam</button></div></li>`;
+        return `<li class="session-set" data-step="${i}">${head}<div class="session-fields">${sessionFieldMarkup(i, 'w', set.bodyweight ? 'Ek ağırlık (kg)' : 'Ağırlık (kg)', 'decimal', 'Ağırlığı azalt', 'Ağırlığı artır', draft.w)}${second}</div><div class="session-set-actions"><button type="button" class="btn-primary session-save" onclick="window.saveSessionSet(${i})">Tamam</button></div></li>`;
     };
 
     const renderMemberSession = () => {
@@ -4919,10 +4989,7 @@ window.editMeasurement = (id) => {
         div.className = 'set-row-wrapper';
         div.innerHTML = `
             <div class="set-row">
-                <select class="p-ex-name" aria-label="Egzersiz" required>
-                    <option value="">Egzersiz Seç...</option>
-                    ${state.exercises.map(ex => `<option value="${escapeHtml(ex.ad)}" ${ex.ad === name ? 'selected' : ''}>${escapeHtml(ex.ad)}</option>`).join('')}
-                </select>
+                ${exercisePicker('p-ex-name', name)}
                 <button type="button" class="btn-delete" aria-label="Egzersizi kaldır" onclick="this.parentElement.parentElement.remove()">×</button>
             </div>
         `;
@@ -5012,6 +5079,7 @@ window.editMeasurement = (id) => {
             // Eğer geçmişte bu hareketi yapmışsa, placeholder eklemek için DOM elementlerini bul
             let lastWeight = '';
             let lastReps = '';
+            let lastBodyweight = false;
 
             for (let w of myW) {
                 const sets = window.safeJSONParse(w.setler, []);
@@ -5019,6 +5087,7 @@ window.editMeasurement = (id) => {
                 if (match) {
                     lastWeight = match.weight;
                     lastReps = match.reps;
+                    lastBodyweight = match.vucut === true;
                     break;
                 }
             }
@@ -5038,7 +5107,7 @@ window.editMeasurement = (id) => {
                     hint.style.fontSize = '0.7rem';
                     hint.style.color = 'var(--accent)';
                     hint.style.marginTop = '0.3rem';
-                    hint.innerText = `Son Performans: ${lastWeight}kg x ${lastReps}`;
+                    hint.innerText = `Son Performans: ${window.TrainerProExerciseDomain.formatSet(String(lastWeight ?? ''), String(lastReps ?? ''), null, lastBodyweight)}`;
                     lastContainer.appendChild(hint);
                 }
             }
@@ -5200,7 +5269,7 @@ window.editMeasurement = (id) => {
                 html += `
                             <tr style="border-bottom: 1px dashed rgba(255,255,255,0.05);">
                                 <td style="padding: 0.5rem 0; color: var(--text-dim);">${escapeHtml(setNo)}</td>
-                                <td style="padding: 0.5rem 0; font-weight: bold; color: #fff;">${escapeHtml(s.weight || '-')} kg</td>
+                                <td style="padding: 0.5rem 0; font-weight: bold; color: #fff;">${s.vucut ? escapeHtml(window.TrainerProExerciseDomain.formatSet(s.weight, null, null, true)) : `${escapeHtml(s.weight || '-')} kg`}</td>
                                 <td style="padding: 0.5rem 0; font-weight: bold; color: #fff;">${escapeHtml(s.reps || '-')}</td>
                                 <td style="padding: 0.5rem 0;">${tipBadge}${sureText}</td>
                             </tr>
@@ -5430,7 +5499,8 @@ window.editMeasurement = (id) => {
     };
 
     window.performGlobalSearch = async () => {
-        const keyword = document.getElementById('global-search-keyword').value.toLowerCase();
+        const keyword = document.getElementById('global-search-keyword').value.trim();
+        const matches = (...texts) => window.TrainerProExerciseDomain.matchesSearch(texts.join(' '), keyword);
         if (!keyword) { window.nav(state.navHistory[state.navHistory.length - 2] || 'members-view'); return; }
         window.nav('search-results-view', false);
         const container = document.getElementById('search-results-content');
@@ -5444,11 +5514,11 @@ window.editMeasurement = (id) => {
         const includeFoods = foodsCheckbox ? foodsCheckbox.checked : true;
 
         let results = [];
-        if (includeMembers) state.members.filter(m => (m.ad_soyad || '').toLowerCase().includes(keyword) || (m.brans || '').toLowerCase().includes(keyword)).forEach(m => results.push({ type: 'Member', data: m }));
-        if (includeProgs) state.programs.filter(p => (p.program_adi || '').toLowerCase().includes(keyword)).forEach(p => results.push({ type: 'Program', data: p }));
+        if (includeMembers) state.members.filter(m => matches(m.ad_soyad, m.brans)).forEach(m => results.push({ type: 'Member', data: m }));
+        if (includeProgs) state.programs.filter(p => matches(p.program_adi)).forEach(p => results.push({ type: 'Program', data: p }));
         if (includeWorkouts) {
             const token = state.searchToken = (state.searchToken || 0) + 1;
-            let found = state.workouts.filter(w => (w.sablon || '').toLowerCase().includes(keyword)); // offline: what is cached
+            let found = state.workouts.filter(w => matches(w.sablon)); // offline: what is cached
             if (navigator.onLine) {
                 const pattern = '%' + keyword.replace(/[%_\\]/g, match => '\\' + match) + '%';
                 const { data, error } = await supabase.from('antrenmanlar').select('*').ilike('sablon', pattern).order('tarih', { ascending: false }).limit(100);
@@ -5466,16 +5536,12 @@ window.editMeasurement = (id) => {
         if (includeExercises) {
             state.exercises.filter(ex => {
                 const g = window.safeJSONParse(ex.gruplar, {});
-                const searchString = `${ex.ad} ${g.bodyPart || ''} ${(g.muscles || []).join(' ')} ${g.branch || ex.brans || ''}`.toLowerCase();
-                return searchString.includes(keyword);
+                return matches(ex.ad, g.bodyPart, (g.muscles || []).join(' '), g.branch || ex.brans);
             }).forEach(ex => results.push({ type: 'Exercise', data: ex }));
         }
 
         if (includeFoods) {
-            state.foods.filter(f => {
-                const searchString = `${f.ad} ${f.tip || ''}`.toLowerCase();
-                return searchString.includes(keyword);
-            }).forEach(f => results.push({ type: 'Food', data: f }));
+            state.foods.filter(f => matches(f.ad, f.tip)).forEach(f => results.push({ type: 'Food', data: f }));
         }
 
         const totalCount = results.length;

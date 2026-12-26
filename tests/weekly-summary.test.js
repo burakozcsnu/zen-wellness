@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', CRON_SECRET: 'cron', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', UNSUBSCRIBE_SECRET: 'links' };
+const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', CRON_SECRET: 'cron', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', FORWARD_TO: 'owner@example.com', UNSUBSCRIBE_SECRET: 'links' };
 let handler, mails, queries, optouts, failFor;
 const rows = {
   uyeler: [{ id: 1, ad_soyad: 'Ayşe <b>', email: 'a@example.com' }, { id: 2, ad_soyad: 'Can', email: 'c@example.com' }, { id: 3, ad_soyad: 'Ece', email: 'e@example.com' }],
@@ -80,6 +80,17 @@ test('unsubscribe: opening the link changes nothing, a POST with a valid signatu
   mails = [];
   await run();
   assert.deepEqual(mails.map(mail => mail.to), ['c@example.com', 'e@example.com']);
+});
+
+test('a test run mails one example to the trainer only, without anyone\'s unsubscribe link', async () => {
+  const testRun = authorization => handler(new Request('https://fn.example/?test=1', { method: 'POST', headers: { authorization } }));
+  assert.equal((await testRun('Bearer wrong')).status, 401);
+  assert.deepEqual(await (await testRun('Bearer cron')).json(), { sent: 1, failed: 0 });
+  assert.deepEqual(mails.map(mail => [mail.to, mail.subject, mail.headers, mail.key]), [['owner@example.com', '[TEST] Zen Wellness Club haftalık özetiniz', undefined, undefined]]);
+  assert.doesNotMatch(mails[0].text + mails[0].html, /[?&]t=/);
+  mails = [];
+  failFor = 'owner@example.com';
+  assert.deepEqual(await (await testRun('Bearer cron')).json(), { sent: 0, failed: 1 }); // a failure does not try the next client
 });
 
 test('one failed mail does not stop the others', async () => {

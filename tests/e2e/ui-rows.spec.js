@@ -14,7 +14,7 @@ test('workout and diet rows: every field has a name, every control is at least 4
       const controls = [...document.querySelectorAll('.modal[aria-hidden="false"] select, .modal[aria-hidden="false"] input:not([type=hidden]), .modal[aria-hidden="false"] button')]
         .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
       const bad = controls.flatMap(el => {
-        const r = el.getBoundingClientRect();
+        const r = (el.type === 'checkbox' && el.closest('label') || el).getBoundingClientRect(); // tapping the label ticks the box
         const named = el.getAttribute('aria-label') || (el.id && document.querySelector(`label[for="${el.id}"]`)) || el.closest('label') || (el.tagName === 'BUTTON' && el.innerText.trim());
         const what = `${el.tagName}.${el.className}`;
         return [...(named ? [] : [`no name: ${what}`]), ...(r.height < 44 || (el.tagName === 'BUTTON' && r.width < 44) ? [`too small ${Math.round(r.width)}x${Math.round(r.height)}: ${what}`] : [])];

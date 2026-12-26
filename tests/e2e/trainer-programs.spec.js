@@ -36,22 +36,44 @@ test.describe('workout and diet plans', () => {
 
     await page.getByRole('button', { name: '+ Egzersiz Ekle' }).click();
     const block = page.locator('.set-row-wrapper').first();
-    await block.locator('.s-name').selectOption({ index: 1 }); // first exercise of the library
-    const exercise = await block.locator('.s-name').inputValue();
+    const picker = block.getByLabel('Egzersiz', { exact: true });
+    const save = page.getByRole('button', { name: 'Antrenmanı Kaydet' });
+    await picker.fill('SQUAT'); // capital letters, part of the name
+    await expect(block.locator('.exercise-results button').first()).toContainText(/squat/i);
+    await expect(block.locator('.exercise-results button').first()).toBeInViewport();
+    expect(await picker.evaluate(input => input.checkValidity())).toBe(false); // free text is not an exercise
+    await block.locator('.exercise-results button', { hasText: /^Barbell Back Squat$/ }).click();
+    const exercise = await picker.inputValue();
+    expect(exercise).toBe('Barbell Back Squat');
+    await expect(block.locator('.exercise-results')).toBeHidden();
+    await expect(block.locator('.s-bodyweight')).not.toBeChecked();
     await block.locator('.s-weight').first().fill('40');
     await block.locator('.s-reps').first().fill('12');
     await block.locator('.s-sure').first().fill('45');
-    await page.getByRole('button', { name: '+ Bu Harekete Set Ekle' }).click(); // a second set of the same exercise
+    await block.getByRole('button', { name: '+ Bu Harekete Set Ekle' }).click(); // a second set of the same exercise
     await block.locator('.s-weight').nth(1).fill('45');
     await block.locator('.s-reps').nth(1).fill('10');
-    await page.getByRole('button', { name: 'Antrenmanı Kaydet' }).click();
+    // A body weight exercise is recognised by its equipment; its kg field may stay empty.
+    await page.getByRole('button', { name: '+ Egzersiz Ekle' }).click();
+    const push = page.locator('.set-row-wrapper').nth(1);
+    await push.getByLabel('Egzersiz', { exact: true }).fill('push-up');
+    await expect(push.locator('.exercise-results')).toBeInViewport({ ratio: 0.99 }); // the list of a box low in the form is not cut off
+    await push.locator('.exercise-results button', { hasText: /^Push-Up$/ }).click();
+    await expect(push.locator('.s-bodyweight')).toBeChecked();
+    await push.getByLabel('Tekrar').fill('15');
+    await push.getByRole('button', { name: '+ Bu Harekete Set Ekle' }).click();
+    await push.getByLabel('Ek ağırlık (kg)').nth(1).fill('5');
+    await push.getByLabel('Tekrar').nth(1).fill('8');
+    await save.click();
 
     await expect.poll(async () => (await rest(admin, 'GET', `antrenmanlar?select=id&member_id=eq.${memberId}`)).length, { timeout: 15000 }).toBe(1);
     const [workout] = await rest(admin, 'GET', `antrenmanlar?select=*&member_id=eq.${memberId}`);
     expect(workout).toMatchObject({ sablon: 'E2E Üst Vücut', rpe: 7, rest_seconds: 90 });
     const sets = typeof workout.setler === 'string' ? JSON.parse(workout.setler) : workout.setler;
-    expect(sets).toHaveLength(2);
-    expect(sets.map(set => [set.ad, set.set_no, Number(set.weight), Number(set.reps)])).toEqual([[exercise, 1, 40, 12], [exercise, 2, 45, 10]]);
+    expect(sets.map(set => [set.ad, set.set_no, set.weight, set.reps, set.vucut])).toEqual([
+      [exercise, 1, '40', '12', false], [exercise, 2, '45', '10', false], ['Push-Up', 1, '', '15', true], ['Push-Up', 2, '5', '8', true]]);
+    await page.locator('#tab-workouts').getByText('E2E Üst Vücut').first().click();
+    await expect(page.locator('#detail-body')).toContainText('Vücut ağırlığı + 5 kg');
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
   });
 
@@ -65,7 +87,14 @@ test.describe('workout and diet plans', () => {
       await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
       await page.locator('[data-portal-tab="workouts"]').click();
       await expect(page.locator('[data-portal-section="workouts"]')).toContainText('E2E Üst Vücut');
+      await expect(page.locator('[data-portal-section="workouts"]')).toContainText('Vücut ağırlığı × 15');
+      await page.locator(`[data-session-start="${copy.id}"]`).click();
+      await expect(page.locator('#member-session')).toContainText('Hedef: Vücut ağırlığı + 5 kg × 8');
+      await expect(page.locator('#member-session').getByLabel('Ek ağırlık (kg)')).toHaveCount(2);
+      await page.locator('#member-session [data-step="2"]').getByRole('button', { name: 'Tamam' }).click();
+      await expect(page.locator('#member-session [data-step="2"]')).toContainText('✓ Vücut ağırlığı × 15');
     } finally {
+      await rest(admin, 'DELETE', `workout_sessions?metadata->>workoutId=eq.${copy.id}`); // other tests expect a client without logged sets
       await rest(admin, 'DELETE', `antrenmanlar?id=eq.${copy.id}`);
     }
   });

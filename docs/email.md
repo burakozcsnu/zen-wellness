@@ -37,6 +37,7 @@ Deploy: `npx supabase@2.122.1 functions deploy membership --project-ref mdcvljbb
 
 1. Set the secret `UNSUBSCRIBE_SECRET` (long and random; changing it breaks the links in old mails).
 2. `npx supabase@2.122.1 functions deploy weekly-summary --project-ref mdcvljbbnoxqsfwcjvqz --use-api --no-verify-jwt`
-3. Schedule it with pg_cron for Monday 05:00 UTC (08:00 in Türkiye), as a POST with the same Bearer value as `send-schedule-reminders`.
+3. Send yourself an example first: POST `…/functions/v1/weekly-summary?test=1` with the cron secret as Bearer value. One mail with the subject `[TEST] …` goes to `FORWARD_TO`; no client is mailed.
+4. Schedule it with pg_cron for Monday 05:00 UTC (08:00 in Türkiye), as a POST with the same Bearer value as `send-schedule-reminders`.
 
 To stop it, unschedule the job.
