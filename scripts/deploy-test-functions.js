@@ -35,6 +35,8 @@ try {
   fs.mkdirSync(path.join(functions, 'rest-alert'), { recursive: true });
   fs.copyFileSync(path.join(root, 'supabase', 'functions', 'rest-alert', 'index.ts'), path.join(functions, 'rest-alert', 'index.ts'));
   fs.cpSync(path.join(root, 'supabase', 'functions', 'membership'), path.join(functions, 'membership'), { recursive: true });
+  // No SHEET_URL on the test project: the function answers "not connected".
+  fs.cpSync(path.join(root, 'supabase', 'functions', 'payments-sheet'), path.join(functions, 'payments-sheet'), { recursive: true });
   fs.copyFileSync(path.join(root, 'tests', 'fixtures', 'fake-push', 'index.ts'), path.join(functions, 'fake-push', 'index.ts'));
   fs.writeFileSync(path.join(work, 'supabase', 'config.toml'), 'project_id = "zen-test"\n');
   const envFile = path.join(work, 'secrets.env');
@@ -56,7 +58,7 @@ try {
   };
   console.log('Setting test function secrets...');
   cli('secrets', 'set', '--env-file', envFile);
-  for (const name of ['send-schedule-reminders', 'rest-alert', 'membership', 'fake-push']) {
+  for (const name of ['send-schedule-reminders', 'rest-alert', 'membership', 'payments-sheet', 'fake-push']) {
     console.log(`Deploying ${name} to the test project...`);
     cli('functions', 'deploy', name, '--use-api', '--no-verify-jwt', '--workdir', work);
   }

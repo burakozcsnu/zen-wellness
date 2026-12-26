@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.142';
+    const APP_VERSION = '1.3.143';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -2159,6 +2159,7 @@
             }
             if (targetBtn) targetBtn.classList.add('active');
             if(id === 'analytics') window.loadMetricList();
+            if (id === 'payments') loadPaymentsSheet();
             refreshAll();
         });
     };
@@ -5734,9 +5735,10 @@ window.editMeasurement = (id) => {
     }
 
     // Dashboard figure "clients with a measurement": reads only member ids, in the background, once per page load.
-    const membershipRequest = async (body) => {
+    const membershipRequest = (body) => functionRequest('membership', body);
+    const functionRequest = async (name, body) => {
         const { data } = await supabase.auth.getSession();
-        const response = await timedFetch(`${CONFIG.SUPABASE_URL}/functions/v1/membership`, {
+        const response = await timedFetch(`${CONFIG.SUPABASE_URL}/functions/v1/${name}`, {
             method: 'POST',
             headers: { apikey: CONFIG.SUPABASE_KEY, 'Content-Type': 'application/json', ...(data.session && { Authorization: `Bearer ${data.session.access_token}` }) },
             body: JSON.stringify(body)
@@ -5747,6 +5749,34 @@ window.editMeasurement = (id) => {
         }
         return response.json();
     };
+
+    // Payments and attendance come live from the trainer's Google Sheet and are never stored, also not in the offline cache.
+    async function loadPaymentsSheet() {
+        const box = document.getElementById('payments-sheet');
+        const memberId = state.activeMemberId;
+        if (box.dataset.member !== String(memberId)) { box.dataset.member = memberId; box.innerHTML = '<p>Tablo okunuyor...</p>'; }
+        const message = text => { box.innerHTML = `<p>${escapeHtml(text)}</p>`; };
+        let sheet;
+        try {
+            sheet = await functionRequest('payments-sheet', { uye: Number(memberId) });
+        } catch (error) {
+            if (navigator.onLine) handleError(error, 'Payments sheet');
+            sheet = { error: navigator.onLine ? trMessage(error) : 'Ödemeleri görmek için internet bağlantısı gereklidir.' };
+        }
+        if (state.activeMemberId != memberId) return; // another client was opened meanwhile
+        if (sheet.error) return message(sheet.error);
+        if (sheet.durum === 'bagli_degil') return message('Google tablosu henüz bağlanmadı.');
+        if (sheet.durum === 'bulunamadi') return message('Bu danışan tabloda bulunamadı. Tablodaki "Ad Soyad" ile danışan kartındaki ad aynı olmalıdır.');
+        const labels = ['Paket seans', 'Kullanılan seans', 'Kalan seans', 'Paket ücreti', 'Toplam ödeme', 'Kalan borç'];
+        const list = (title, rows) => `<h4>${title} (${rows.length})</h4>${rows.length ? `<ul class="member-portal-list">${rows.map(([date, ...rest]) =>
+            `<li><strong>${escapeHtml(date)}</strong> · ${escapeHtml(rest.filter(Boolean).join(' · '))}</li>`).join('')}</ul>` : '<p>Kayıt yok.</p>'}`;
+        box.innerHTML = `<dl class="payments-summary">${labels.map((label, index) => `<div><dt>${label}</dt><dd>${escapeHtml(sheet.paket[index] || '-')}</dd></div>`).join('')}</dl>
+            <div class="payments-lists"><div>${list('Ödemeler', sheet.odemeler)}</div><div>${list('Seanslar', sheet.seanslar)}</div></div>`;
+    }
+    // Live while the tab is on screen: the sheet cannot announce its changes, so it is read again every minute.
+    setInterval(() => {
+        if (!document.hidden && navigator.onLine && document.querySelector('#profile-view.active #tab-payments.active')) loadPaymentsSheet();
+    }, 60000);
 
     // Membership applications: shown only to the trainer, and never kept in the offline cache (they are strangers' contact details).
     let applications = [];

@@ -73,6 +73,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Client home "Bugün": due workout (never a future one), next session with attendance saved, week and weight summary | `client-actions.spec.js`, `exercise-domain.test.js` | written, first run pending |
 | Contact e-mail link on the login form and the client home | `client-actions.spec.js` | written, first run pending |
 | Client ticks exercises (and unticks), confirms/declines a session, notification opt-in answers without crashing | `client-actions.spec.js` | passing |
+| Ödemeler tab: one client's rows live from the Google Sheet, trainer only, others' rows never returned, renamed column or broken sheet is an error; the real sheet connection is checked by hand | `payments-sheet.test.js`, `payments-sheet.spec.js` | new |
 | Client uploads a PDF or photo in Belgeler, sees and opens it; wrong types refused; only their own folder and list, no replacing or deleting; the trainer is told who, not what | `client-actions.spec.js`, `rls-matrix.itest.js`, `membership.test.js` | new |
 | Trainer: weekly session create + delete (client is notified), edit a client, delete a measurement, delete a document (row + file), delete a client completely (real counts in the confirmation, cascade, files) | `trainer-forms.spec.js` | passing |
 | Trainer builds a workout (every set stored) and a diet plan from the food library; the client sees the workout | `trainer-programs.spec.js` | passing |
