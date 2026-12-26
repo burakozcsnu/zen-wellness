@@ -71,8 +71,7 @@ const test = base.test.extend({
 
 async function login(page, role, email, password) {
   await page.goto('/');
-  await page.locator('.brand-splash-logo').click({ force: true }); // endless breathing animation never counts as stable
-  await page.locator(role === 'admin' ? '.portal-role-admin' : '.portal-role:not(.portal-role-admin)').click();
+  await page.locator('#splash-login').click();
   await page.locator('#auth-email').fill(email);
   await page.locator('#auth-password').fill(password);
   await page.locator('#modal-auth button[type="submit"]').click();

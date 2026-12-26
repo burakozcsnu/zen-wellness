@@ -77,6 +77,62 @@ const isTrainer = async (authorization: string | null) => {
     return response.ok && (await response.json()).app_metadata?.role === 'admin';
 };
 
+// Asks Supabase Auth for an invitation. The answer is { data } or { refused: the reply for the trainer }.
+const invitation = async (path: string, body: Record<string, unknown>) => {
+    const response = await call(`/auth/v1/${path}`, { method: 'POST', body: JSON.stringify(body) });
+    const data = await response.json().catch(() => ({}));
+    if (response.ok) return { data };
+    console.error('Invitation failed:', response.status, data.error_code);
+    if (data.error_code === 'email_exists') return { exists: true, refused: reply(409, { error: 'Bu e-posta adresiyle zaten bir hesap var.' }) };
+    if (response.status === 429) return { refused: reply(429, { error: 'Çok fazla e-posta gönderildi. Lütfen biraz sonra tekrar deneyin.' }) };
+    return { refused: reply(502, { error: 'Davet hazırlanamadı. Lütfen tekrar deneyin.' }) };
+};
+
+// A link the trainer sends by hand when the mail landed in junk. It replaces the link in the mail.
+// The token sits after the #, which chat apps never request, so a link preview cannot use it up.
+const inviteLink = async (body: any) => {
+    const id = Number(body.id);
+    if (!Number.isSafeInteger(id)) return reply(400, { error: 'Geçersiz istek.' });
+    const [application] = await db(`uyelik_basvurulari?select=ad_soyad,email,durum&id=eq.${id}`);
+    if (application?.durum !== 'onaylandi') return reply(404, { error: 'Onaylanmış başvuru bulunamadı.' });
+    const { data, refused } = await invitation('admin/generate_link', { type: 'invite', email: application.email, data: { full_name: application.ad_soyad } });
+    if (refused) return refused;
+    if (!data.hashed_token) throw new Error('generate_link: no token');
+    return reply(200, { baglanti: `${APP}?davet=1#davet=${data.hashed_token}` });
+};
+
+const accountHasProfile = async (userId: string) => (await db(`uyeler?select=id&auth_user_id=eq.${userId}`)).length > 0;
+
+const findAccount = async (email: string) => {
+    for (let page = 1; ; page += 1) { // Supabase Auth has no documented search by e-mail
+        const response = await call(`/auth/v1/admin/users?page=${page}&per_page=1000`);
+        if (!response.ok) throw new Error(`users: HTTP ${response.status}`);
+        const { users } = await response.json();
+        const found = users.find((user: any) => user.email === email);
+        if (found || users.length < 1000) return found;
+    }
+};
+
+const deleteAccount = async (userId: string) => {
+    const response = await call(`/auth/v1/admin/users/${userId}`, { method: 'DELETE' });
+    if (!response.ok && response.status !== 404) throw new Error(`delete account: HTTP ${response.status}`);
+};
+
+// The last step of deleting a client: the login, and the approved application with their contact details.
+// The app deletes the profile first, so an account that still has one is refused, and so is any account that is not a client's.
+const removeAccount = async (body: any) => {
+    const userId = String(body.auth_user_id);
+    if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(userId)) return reply(400, { error: 'Geçersiz istek.' });
+    const response = await call(`/auth/v1/admin/users/${userId}`);
+    if (response.status === 404) return reply(200, { ok: true });
+    if (!response.ok) throw new Error(`user: HTTP ${response.status}`);
+    const user = await response.json();
+    if (user.app_metadata?.role !== 'user' || await accountHasProfile(userId)) return reply(409, { error: 'Bu giriş hesabı silinemez.' });
+    await deleteAccount(userId);
+    await db(`uyelik_basvurulari?durum=eq.onaylandi&email=eq.${encodeURIComponent(user.email)}`, { method: 'DELETE' });
+    return reply(200, { ok: true });
+};
+
 const decide = async (body: any) => {
     const id = Number(body.id);
     if (!Number.isSafeInteger(id) || typeof body.onay !== 'boolean') return reply(400, { error: 'Geçersiz istek.' });
@@ -85,16 +141,21 @@ const decide = async (body: any) => {
     if (!body.onay && application.durum !== 'bekliyor') return reply(409, { error: 'Bu başvuru zaten onaylanmış.' });
     if (body.onay) {
         // Also used to send the invitation again: Supabase accepts it until the applicant has opened a link.
-        const invited = await call(`/auth/v1/invite?redirect_to=${encodeURIComponent(`${APP}?davet=1`)}`, {
-            method: 'POST', body: JSON.stringify({ email: application.email, data: { full_name: application.ad_soyad } })
-        });
-        if (!invited.ok) {
-            const code = (await invited.json().catch(() => ({}))).error_code;
-            console.error('Invitation failed:', invited.status, code);
-            if (code === 'email_exists') return reply(409, { error: 'Bu e-posta adresiyle zaten bir hesap var.' });
-            if (invited.status === 429) return reply(429, { error: 'Çok fazla e-posta gönderildi. Lütfen biraz sonra tekrar deneyin.' });
-            return reply(502, { error: 'Davet e-postası gönderilemedi. Lütfen tekrar deneyin.' });
+        const invite = () => invitation(`invite?redirect_to=${encodeURIComponent(`${APP}?davet=1`)}`, { email: application.email, data: { full_name: application.ad_soyad } });
+        let { refused, exists } = await invite();
+        const account = exists && await findAccount(application.email);
+        if (account?.app_metadata?.role === 'user') {
+            // The trainer is asked first (`durum`), and only the matching answer (`hesap`) is acted on: a member with a profile is never deleted here.
+            if (await accountHasProfile(account.id)) {
+                if (body.hesap !== 'sifre') return reply(409, { error: 'Bu kişinin zaten bir hesabı var.', durum: 'kayitli_uye' });
+                ({ refused } = await invitation(`recover?redirect_to=${encodeURIComponent(`${APP}?reset=1`)}`, { email: application.email }));
+            } else {
+                if (body.hesap !== 'sil') return reply(409, { error: 'Bu kişinin silinmiş üyeliğinden kalan bir hesabı var.', durum: 'eski_hesap' });
+                await deleteAccount(account.id);
+                ({ refused } = await invite());
+            }
         }
+        if (refused) return refused;
     }
     await db(`uyelik_basvurulari?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ durum: body.onay ? 'onaylandi' : 'reddedildi', karar_tarihi: new Date().toISOString() }) });
     return reply(200, { ok: true });
@@ -106,9 +167,10 @@ Deno.serve(async request => {
     try {
         const body = await request.json().catch(() => null);
         if (body?.islem === 'basvur') return await apply(body);
-        if (body?.islem !== 'karar') return reply(400, { error: 'Geçersiz istek.' });
+        if (!['karar', 'baglanti', 'hesap_sil'].includes(body?.islem)) return reply(400, { error: 'Geçersiz istek.' });
         if (!await isTrainer(request.headers.get('authorization'))) return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
-        return await decide(body);
+        if (body.islem === 'hesap_sil') return await removeAccount(body);
+        return await (body.islem === 'karar' ? decide(body) : inviteLink(body));
     } catch (error) {
         console.error('Membership request failed:', String(error)); // no name or address in the log
         return reply(500, { error: 'İşlem tamamlanamadı. Lütfen tekrar deneyin.' });

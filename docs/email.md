@@ -25,6 +25,8 @@ Public sign-up is off in Supabase Auth (Authentication > Sign In / Providers > A
 
 1. A visitor applies in the app (`?basvuru`) with name, e-mail and phone. The `membership` function saves it in `uyelik_basvurulari` and tells the trainer by mail (`FORWARD_TO`) and push (`admin_push_subscriptions`).
 2. The trainer approves or rejects on the Üyeler screen. Approval makes Supabase send `invite.html`; "Daveti yeniden gönder" sends it again.
+   If the mail lands in junk, "Davet bağlantısını kopyala" gives a link to send by hand (WhatsApp). It replaces the link in the mail and works once.
+   If the applicant already has a login, the trainer is asked first: a current member gets a password mail (nothing is deleted); a login left over from a deleted membership is replaced only after a yes. Deleting a client also deletes the login and the approved application.
 3. The link opens `?davet=1`, where the member chooses a password, logs in and gets the questionnaire. Links last as long as the "Email OTP expiration" setting: keep it at 24 hours, the mail says so.
 
 Deploy: `npx supabase@2.122.1 functions deploy membership --project-ref mdcvljbbnoxqsfwcjvqz --use-api --no-verify-jwt`. It uses the secrets `RESEND_API_KEY`, `FORWARD_FROM`, `FORWARD_TO` and the `VAPID_*` keys.

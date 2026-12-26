@@ -9,8 +9,7 @@ const expectSignedOut = page => Promise.all([expect(page.locator('body')).not.to
 
 const openForm = async (page, role) => {
   await page.goto('/');
-  await page.locator('.brand-splash-logo').click({ force: true }); // endless breathing animation never counts as stable
-  await page.locator(role === 'admin' ? '.portal-role-admin' : '.portal-role:not(.portal-role-admin)').click();
+  await page.locator('#splash-login').click();
 };
 
 test.describe('sign in and out', () => {
@@ -26,13 +25,18 @@ test.describe('sign in and out', () => {
     }
   });
 
-  test('a client cannot enter the trainer panel, and a trainer cannot enter the client portal', async ({ page }) => {
-    await login(page, 'admin', env.clientEmail, env.clientPassword); // client credentials on the trainer door
-    await expect(page.locator('#auth-error')).not.toBeEmpty({ timeout: 15000 });
-    await expectSignedOut(page);
-    await login(page, 'user', env.adminEmail, env.adminPassword); // trainer credentials on the client door
-    await expect(page.locator('#auth-error')).not.toBeEmpty({ timeout: 15000 });
-    await expectSignedOut(page);
+  test('one login form for everybody: the server-side role opens the matching panel, and nothing mentions a trainer login', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#splash-login')).toBeVisible();
+    await expect(page.locator('#sync-status')).toBeHidden();
+    expect(await page.locator('#brand-splash').innerText()).not.toMatch(/yönetici|kullanıcı/i);
+    await login(page, 'admin', env.clientEmail, env.clientPassword);
+    await expect(page.locator('#member-portal')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#app-wrapper')).toBeHidden();
+    await page.evaluate(() => localStorage.clear());
+    await login(page, 'user', env.adminEmail, env.adminPassword);
+    await expect(page.locator('#app-wrapper')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#member-portal')).toBeHidden();
   });
 
   test('after a reload the person is taken straight back in; after signing out they are not', async ({ page }) => {
@@ -47,8 +51,7 @@ test.describe('sign in and out', () => {
     await page.getByRole('button', { name: /Çıkış Yap/ }).first().click();
     await expect(page.locator('#brand-splash')).toBeVisible({ timeout: 10000 });
     await page.reload();
-    await page.locator('.brand-splash-logo').click({ force: true });
-    await page.locator('.portal-role-admin').click();
+    await page.locator('#splash-login').click();
     await expect(page.locator('#modal-auth')).toBeVisible(); // asks for the password again
     await expectSignedOut(page);
   });
@@ -87,7 +90,7 @@ test.describe('sign up and password reset', () => {
     await page.getByRole('button', { name: 'Başvuruyu Gönder' }).click();
     await expect(page.locator('#auth-error')).toContainText('Başvurunuz alındı');
     expect(sent).toEqual({ islem: 'basvur', ad_soyad: 'Yeni Aday', email: 'yeni.aday@example.com', telefon: '0532 111 11 11', website: '' });
-    await expect(page.locator('#modal-auth h2')).toHaveText('Danışan Girişi');
+    await expect(page.locator('#modal-auth h2')).toHaveText('Giriş');
     await expect(page.locator('#auth-password')).toBeVisible();
     expect(signups).toBe(0);
   });

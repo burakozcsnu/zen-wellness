@@ -124,7 +124,7 @@ test.describe('client portal actions', () => {
   test('contact: the login form and the client home open an e-mail to the club', async ({ page }) => {
     const address = 'mailto:iletisim@zensinop.live';
     await page.goto('/');
-    await page.evaluate(() => { window.showPortalRoles(); window.enterPortal('user'); });
+    await page.evaluate(() => { window.enterPortal(); });
     await expect(page.locator('#modal-auth .contact-email')).toBeVisible();
     await expect(page.locator('#modal-auth .contact-email')).toHaveAttribute('href', address);
     await login(page, 'user', env.clientEmail, env.clientPassword);

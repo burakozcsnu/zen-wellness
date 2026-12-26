@@ -41,7 +41,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 
 | Feature | Test | Status |
 |---|---|---|
-| Logged-out splash and role picker | `crawl.spec.js` | passing locally (desktop + phone) |
+| Logged-out splash, one login form for everybody | `crawl.spec.js` | passing locally (desktop + phone) |
 | Trainer: every sidebar view opens | `crawl.spec.js` | passing locally (desktop + phone) |
 | Client: every portal tab opens | `crawl.spec.js` | passing locally (desktop + phone) |
 | Permissions: 20 tables x anonymous / client / trainer, read-insert-update-delete, cross-client isolation | `rls-matrix.itest.js` | passing (clients read-only on health_metrics, device_connections, push_reminder_deliveries, schedule_notifications; full access to own rows on workout_sessions, workout_session_steps, push_subscriptions) |
@@ -59,11 +59,11 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | App opened from the website (`?kur`): install card above the login screen, "Yükle" uses the browser's install window | `install-hint.spec.js` | passing |
 | Weekly e-mail: right week, days counted once, no health data, cron secret, signed unsubscribe (opening the link changes nothing), one failure does not stop the rest | `weekly-summary.test.js`, `website.spec.js` | passing with stand-ins; not yet run on a real project |
 | `weekly_email_optouts`: anonymous and clients get nothing | `rls-matrix.itest.js` | written, first run pending |
-| Members-only sign-up: application, trainer told, approve / reject / invite again, only the trainer decides, invitation link, first password, questionnaire; expired link; floods and bots stopped | `membership.spec.js`, `membership.test.js`, `rls-matrix.itest.js` | passing on the test project (deploy the functions first: `npm run test:functions:deploy`); the invitation mail itself is not sent in tests |
+| Members-only sign-up: application, trainer told, approve / reject / invite again / copy the link, asks when the applicant already has a login, deleting a client deletes the login, only the trainer decides, invitation link, first password, questionnaire; expired link; floods and bots stopped | `membership.spec.js`, `membership.test.js`, `rls-matrix.itest.js` | passing on the test project (deploy the functions first: `npm run test:functions:deploy`); the invitation mail itself is not sent in tests |
 | Photo after onboarding: client and trainer add, replace, remove; old files deleted; photos on client cards | `wizard.spec.js` | passing |
 | Consent wizard: consent first, cannot skip, nothing saved without it, receipt row + file, trainer sees it, client sees it in Belgeler | `wizard.spec.js` | passing (needs the consent code from `feature/health-ready-ui`) |
 | Trainer adds a client, a measurement, a document through the forms; each checked in the database | `trainer-writes.spec.js` | passing |
-| Reminder Edge Function: secret required, 1-day and 1-hour reminders sent once, nothing when not due, dead endpoint survived, schedule-change notification | `reminders.itest.js` | passing (needs `npm run test:functions:deploy` once; skips with a message if not deployed) |
+| Reminder Edge Function: secret required, 1-day and 1-hour reminders sent once, nothing when not due, dead endpoint survived, schedule-change notification | `reminders.itest.js`, `tests/reminders.test.js` (fixed clock, also across midnight) | passing (needs `npm run test:functions:deploy` once; skips with a message if not deployed) |
 | Reminder robustness: a 404/410 subscription is deleted (reminder and schedule-change runs), a 500 keeps it and leaves the notification unsent until a later run succeeds | `reminders.itest.js` (3 tests) | passing (needs `npm run test:functions:deploy`) |
 
 | Libraries are self-hosted: vendor files byte-identical to the npm releases, no request to any host but the app and Supabase | `vendor.test.js`, `self-hosted.spec.js` | passing locally |
@@ -73,7 +73,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Client ticks exercises (and unticks), confirms/declines a session, notification opt-in answers without crashing | `client-actions.spec.js` | passing |
 | Trainer: weekly session create + delete (client is notified), edit a client, delete a measurement, delete a document (row + file), delete a client completely (real counts in the confirmation, cascade, files) | `trainer-forms.spec.js` | passing |
 | Trainer builds a workout (every set stored) and a diet plan from the food library; the client sees the workout | `trainer-programs.spec.js` | passing |
-| Wrong password, role separation (client on trainer door and the reverse), a saved login opens the trainer panel or client portal on load with no splash tap or password (iOS restarts the app after a lock), sign-out, sign-up and password-reset screens, login form reachable on short screens | `auth.spec.js` | passing (sign-up and reset requests are answered by the test: e-mail delivery itself is not tested) |
+| Wrong password, one login form whose panel follows the server-side role, a saved login opens the trainer panel or client portal on load with no splash tap or password (iOS restarts the app after a lock), sign-out, sign-up and password-reset screens, login form reachable on short screens | `auth.spec.js` | passing (sign-up and reset requests are answered by the test: e-mail delivery itself is not tested) |
 | New password screen opened by a real reset link (test project): mistakes explained, old password refused, reload keeps asking, success shown, old password stops working, login with the new one; an expired link says so; a sign-up style login link stays in the app | `auth.spec.js` (desktop, phone, phone-safari) | passing |
 | Live sync between two trainer windows (add, rename, delete) | `realtime.spec.js` | passing |
 | Heavy history: a client with 2,000 measurements shows the true latest one; dashboard figure equals the database | `tests/perf/frontend.spec.js` | passing |

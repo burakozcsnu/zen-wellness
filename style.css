@@ -1413,11 +1413,6 @@ body.member-portal-active > .app-wrapper {
     color: #a6a6a6;
     font-size: 0.85rem;
 }
-.portal-roles {
-    display: flex;
-    gap: 0.75rem;
-    animation: roles-in var(--dur) var(--ease) both;
-}
 .splash-auth-panel {
     display: none;
     width: min(90vw, 360px);
@@ -1455,30 +1450,26 @@ body.member-portal-active > .app-wrapper {
     min-height: 44px;
 }
 .splash-auth-panel .close { display: none; }
-.portal-role {
-    min-width: 130px;
+.splash-login {
+    min-width: 200px;
     min-height: 48px;
     padding: 0.7rem 1rem;
-    color: #dddddd;
-    background: #1d1d1d;
-    border: 1px solid #777777;
+    color: #050505;
+    background: #eeeeee;
+    border: 1px solid #ffffff;
     border-radius: 8px;
     cursor: pointer;
     font-weight: 700;
 }
-.portal-role:hover,
-.portal-role-admin {
-    color: #050505;
-    background: #eeeeee;
-    border-color: #ffffff;
-}
+.splash-login:hover { background: #ffffff; }
+.brand-splash:has(.splash-auth-panel[aria-hidden="false"]) .splash-login { display: none; }
 .brand-splash.is-hidden {
     pointer-events: none;
     animation: splash-out 420ms ease forwards;
 }
 .brand-splash.is-hidden .brand-splash-logo,
 .brand-splash.is-hidden .brand-splash-copy,
-.brand-splash.is-hidden .portal-roles,
+.brand-splash.is-hidden .splash-login,
 .brand-splash.is-hidden .splash-auth-panel {
     opacity: 0;
 }
@@ -1489,10 +1480,6 @@ body.member-portal-active > .app-wrapper {
 @keyframes logo-breathe {
     0%, 100% { transform: scale(1); }
     50% { transform: scale(1.025); }
-}
-@keyframes roles-in {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
 }
 @keyframes auth-panel-in {
     from { opacity: 0; transform: translateY(10px) scale(0.98); }
@@ -1945,7 +1932,9 @@ body,
 .contact-button { display: inline-flex; align-items: center; justify-content: center; justify-self: start; min-height: 44px; margin-top: 0.25rem; padding: 0 1rem; color: var(--primary); border: 1px solid var(--border); border-radius: var(--radius-sm); text-decoration: none; }
 .contact-button:hover { border-color: var(--primary); }
 .membership-applications { margin: 0 0 1.5rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.membership-applications[hidden] { display: none; }
+.membership-applications[hidden], .applications-notice[hidden], .applications-count[hidden] { display: none; }
+.applications-notice { margin: 0 0 1.25rem; color: var(--primary); border-color: var(--primary); }
+.applications-count { display: inline-block; min-width: 1.5em; padding: 0 0.4em; text-align: center; color: #050505; background: var(--primary); border-radius: 999px; }
 .membership-applications h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
 .membership-applications h3 { margin: 1rem 0 0.25rem; font-size: 0.95rem; }
 .membership-applications p { margin: 0; color: var(--text-dim); }
@@ -2042,9 +2031,6 @@ body::before {
     .sidebar .logo-wordmark {
         font-size: clamp(1rem, 4vw, 1.1rem);
     }
-}
-.portal-roles[hidden] {
-    display: none;
 }
 .global-search-bar {
     background: #0b0b0b;
@@ -2252,8 +2238,8 @@ body .btn-logout, body .sidebar-actions .btn-logout, body .btn-delete { min-heig
 body .btn-secondary, body .btn-primary, body .profile-edit-btn, body .schedule-add-row { min-height: 44px; }
 .modal button.btn-secondary, .modal-content > button, #p-exercise-rows + button { min-height: 44px; }
 body.member-portal-active #sync-status, body.member-portal-active #version-tag { display: none; }
-/* The status pill would cover the last button of an open login or new-password form. */
-body:not(.portal-entered):has(.splash-auth-panel[aria-hidden="false"]) #sync-status { display: none; }
+/* Nothing to report before login, and the pill would cover the last button of the form. */
+body:not(.portal-entered) #sync-status { display: none; }
 .member-portal-header .btn-logout { background: none; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0 1rem; font: inherit; cursor: pointer; }
 /* The sync pill sits at the bottom centre (the top covered the header buttons and modal close icons). */
 #sync-status { top: auto; bottom: 0.75rem; left: 50%; right: auto; transform: translateX(-50%); }

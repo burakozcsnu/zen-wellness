@@ -41,13 +41,11 @@ const occurrenceKey = (date: Date) => {
 
 const scheduleOccurrence = (dayOfWeek: number, time: string, now: Date) => {
     for (let offset = 0; offset <= 7; offset += 1) {
-        const candidate = new Date(now.getTime() + offset * 86400000);
-        const parts = getParts(candidate);
-        if (dayMap[parts.weekday] !== dayOfWeek) continue;
-        const candidateKey = `${parts.year}-${parts.month}-${parts.day}T${time.slice(0, 5)}`;
         for (let minuteOffset = -180; minuteOffset <= 180; minuteOffset += 30) {
-            const probe = new Date(candidate.getTime() + minuteOffset * 60000);
-            if (occurrenceKey(probe) === candidateKey) return probe;
+            // The weekday is the probe's own: at 23:30 a session at 00:30 is already tomorrow's.
+            const probe = new Date(now.getTime() + offset * 86400000 + minuteOffset * 60000);
+            const parts = getParts(probe);
+            if (dayMap[parts.weekday] === dayOfWeek && `${parts.hour}:${parts.minute}` === time.slice(0, 5)) return probe;
         }
     }
     return null;

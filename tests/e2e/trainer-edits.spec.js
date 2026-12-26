@@ -118,6 +118,7 @@ test.describe('trainer edits existing data', () => {
 
   test('offline: an edit made without internet waits in the queue and is saved when the connection returns', async ({ page, context }) => {
     await open(page, 'nutrition');
+    await expect(page.locator('.card', { hasText: names.food })).toBeAttached({ timeout: 20000 }); // loaded before the connection is cut
     await context.setOffline(true);
     await foodAction(page, '.btn-edit');
     await page.locator('#new-f-cal').fill('321');

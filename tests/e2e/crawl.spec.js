@@ -6,7 +6,7 @@ test('logged-out splash loads cleanly', async ({ page, problems }) => {
   await page.goto('/');
   await expect(page.locator('#brand-splash')).toBeVisible();
   await page.locator('.brand-splash-logo').click({ force: true }); // endless breathing animation never counts as stable
-  await expect(page.locator('#portal-roles')).toBeVisible();
+  await expect(page.locator('#modal-auth')).toBeVisible();
   expect(problems).toEqual([]);
 });
 

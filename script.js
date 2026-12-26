@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.139';
+    const APP_VERSION = '1.3.140';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -40,12 +40,7 @@
         reportUnexpectedError(event.error || event.message);
     });
     window.addEventListener('unhandledrejection', event => reportUnexpectedError(event.reason));
-    let activeLoginRole = 'admin';
     let activeAuthMode = 'login';
-    window.showPortalRoles = () => {
-        const roles = document.getElementById('portal-roles');
-        if (roles) roles.hidden = !roles.hidden;
-    };
     const AUTH_TIMEOUT_MS = 10000;
     const withAuthTimeout = (promise, message) => Promise.race([
         promise,
@@ -54,24 +49,16 @@
         })
     ]);
 
-    window.enterPortal = async (role) => {
-        if (role === 'user') {
-            activeLoginRole = 'user';
-            activeAuthMode = 'login';
-            document.querySelector('#modal-auth h2').textContent = 'Danışan Girişi';
-            document.querySelector('#modal-auth .auth-copy').textContent =
-                'Zen Wellness Club gelişim panelinize devam etmek için giriş yapın.';
-            configureUserAuthForm();
-        } else if (role === 'admin') {
-            activeLoginRole = 'admin';
-            activeAuthMode = 'login';
-            document.querySelector('#modal-auth h2').textContent = 'Yönetici Girişi';
-            document.querySelector('#modal-auth .auth-copy').textContent =
-                'Zen Wellness Club yönetim paneline devam etmek için giriş yapın.';
-            configureAdminAuthForm();
-        } else {
-            return;
-        }
+    // One door for everybody: the role stored on the server (app_metadata) decides which panel opens.
+    const openPanel = (session) => {
+        if (isAdminSession(session)) enterAdminPortal();
+        else if (isMemberSession(session)) enterMemberPortal();
+        else return false;
+        return true;
+    };
+    window.enterPortal = async () => {
+        activeAuthMode = 'login';
+        showAuthFields();
         showAuthError('');
         window.openModal('modal-auth');
         window.setTimeout(() => document.getElementById('auth-email')?.focus(), 0);
@@ -80,61 +67,21 @@
                 supabase.auth.getSession(),
                 'Oturum kontrolü zaman aşımına uğradı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
             );
-            if (error || !data.session) {
-                return;
-            }
-            const validSession = activeLoginRole === 'admin'
-                ? isAdminSession(data.session)
-                : isMemberSession(data.session);
-            if (!validSession) {
-                showAuthError(activeLoginRole === 'admin'
-                    ? 'Bu hesap yönetici yetkisine sahip değil.'
-                    : 'Bu hesap danışan yetkisine sahip değil.');
-                return;
-            }
-            if (activeLoginRole === 'admin') enterAdminPortal();
-            else enterMemberPortal();
+            if (error || !data.session) return;
+            if (!openPanel(data.session)) showAuthError('Bu hesabın giriş yetkisi yok.');
         } catch (error) {
-            handleError(error, 'Admin session check');
+            handleError(error, 'Session check');
             showAuthError(trMessage(error));
             window.openModal('modal-auth');
         }
     };
-    const configureUserAuthForm = () => {
-        const label = document.getElementById('auth-identity-label');
-        const input = document.getElementById('auth-email');
-        const signup = document.getElementById('auth-signup-toggle');
-        const reset = document.getElementById('auth-reset-button');
-        if (label) label.textContent = 'E-posta';
-        if (input) {
-            input.type = 'email';
-            input.placeholder = '';
-            input.removeAttribute('pattern');
-            input.autocomplete = 'username';
-        }
-        if (signup) signup.hidden = false;
-        if (reset) reset.hidden = false;
-        showAuthFields();
-    };
-    const configureAdminAuthForm = () => {
-        const label = document.getElementById('auth-identity-label');
-        const input = document.getElementById('auth-email');
-        const signup = document.getElementById('auth-signup-toggle');
-        const reset = document.getElementById('auth-reset-button');
-        if (label) label.textContent = 'E-posta';
-        if (input) {
-            input.type = 'email';
-            input.placeholder = '';
-            input.removeAttribute('pattern');
-            input.autocomplete = 'username';
-        }
-        if (signup) signup.hidden = true;
-        if (reset) reset.hidden = false;
-        showAuthFields();
-    };
     // The login form doubles as the membership application: name and phone instead of a password.
     const showAuthFields = () => {
         const applying = activeAuthMode === 'apply';
+        document.querySelector('#modal-auth h2').textContent = applying ? 'Üyelik Başvurusu' : 'Giriş';
+        document.querySelector('#modal-auth .auth-copy').textContent = applying
+            ? 'Bilgilerinizi bırakın. Başvurunuz onaylandığında hesabınızı açmanız için size davet göndereceğiz.'
+            : 'Zen Wellness Club hesabınızla giriş yapın.';
         for (const id of ['auth-name-group', 'auth-phone-group', 'auth-signup-copy']) document.getElementById(id).hidden = !applying;
         for (const id of ['auth-password-label', 'auth-password']) document.getElementById(id).hidden = applying;
         document.getElementById('auth-password').required = !applying;
@@ -143,13 +90,7 @@
         document.getElementById('auth-signup-toggle').textContent = applying ? 'Giriş Yap' : 'Üyelik Başvurusu';
     };
     window.toggleMembershipForm = () => {
-        if (activeLoginRole !== 'user') return;
         activeAuthMode = activeAuthMode === 'apply' ? 'login' : 'apply';
-        const applying = activeAuthMode === 'apply';
-        document.querySelector('#modal-auth h2').textContent = applying ? 'Üyelik Başvurusu' : 'Danışan Girişi';
-        document.querySelector('#modal-auth .auth-copy').textContent = applying
-            ? 'Bilgilerinizi bırakın. Başvurunuz onaylandığında hesabınızı açmanız için size davet göndereceğiz.'
-            : 'Zen Wellness Club gelişim panelinize devam etmek için giriş yapın.';
         showAuthFields();
         showAuthError('');
     };
@@ -178,6 +119,8 @@
     let recoveryPending = new URLSearchParams(window.location.search).has('reset') || window.location.hash.includes('type=recovery');
     // An approved applicant arrives the same way from the invitation e-mail and chooses a first password.
     const invited = new URLSearchParams(window.location.search).has('davet') || window.location.hash.includes('type=invite');
+    // A link the trainer copied by hand carries the token itself (see the membership function); it is used once, below.
+    let inviteToken = window.location.hash.match(/^#davet=([\w-]+)$/)?.[1];
     if (invited) recoveryPending = true;
     const openedFromEmailLink = /[#&](access_token|error)=/.test(window.location.hash);
     const finishRecovery = () => {
@@ -217,7 +160,7 @@
             const { error: signOutError } = await supabase.auth.signOut();
             if (signOutError) handleError(signOutError, 'Sign out after password update');
             window.closeModal('modal-new-password');
-            window.enterPortal(data.user?.app_metadata?.role === 'admin' ? 'admin' : 'user');
+            window.enterPortal();
             document.querySelector('#modal-auth .auth-copy').textContent = 'Şifreniz güncellendi. Yeni şifrenizle giriş yapın.';
             showToast('Şifreniz güncellendi.', 'success');
         } catch (error) {
@@ -333,7 +276,6 @@
         document.body.classList.remove('member-portal-active');
         document.body.classList.remove('portal-entered');
         document.getElementById('brand-splash')?.classList.remove('is-hidden');
-        document.getElementById('portal-roles').hidden = true;
         document.getElementById('app-wrapper')?.removeAttribute('hidden');
         document.getElementById('member-portal')?.setAttribute('hidden', '');
         window.clearInterval(memberNotificationTimer);
@@ -349,7 +291,7 @@
         state.activeWorkoutSession = null;
         savedStepIds.clear();
         window.closeModal('modal-auth');
-        setSyncStatus('offline', 'Yönetici girişi bekleniyor');
+        setSyncStatus('offline', 'Oturum kapalı');
         if (realtimeChannel) {
             // Release our reference first: the CLOSED status fires synchronously during removal,
             // and the subscribe callback ignores channels that are no longer current.
@@ -424,14 +366,27 @@
         if (event === 'PASSWORD_RECOVERY') recoveryPending = true;
         // The reset link also signs the person in: ask for the new password instead of opening their panel.
         if (recoveryPending && ['PASSWORD_RECOVERY', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event)) {
-            window.setTimeout(() => {
+            window.setTimeout(async () => {
+                if (inviteToken) {
+                    const token_hash = inviteToken;
+                    inviteToken = null;
+                    const { error } = await supabase.auth.verifyOtp({ token_hash, type: 'invite' });
+                    if (!error) return; // SIGNED_IN follows and opens the password window
+                    handleError(error, 'Invitation link');
+                    session = null;
+                    if (error.name === 'AuthRetryableFetchError') { // the link is still unused: keep it in the address
+                        window.enterPortal();
+                        showAuthError('İnternet bağlantısı kurulamadı. Bağlantınızı kontrol edip sayfayı yenileyin.');
+                        return;
+                    }
+                }
                 if (session) {
                     if (invited) document.querySelector('#modal-new-password h2').textContent = 'Şifrenizi Belirleyin';
                     window.openModal('modal-new-password');
                     return;
                 }
                 finishRecovery();
-                window.enterPortal('user');
+                window.enterPortal();
                 showAuthError(invited ? 'Davet bağlantısı geçersiz veya süresi dolmuş. Antrenörünüzden yeni bir davet isteyin.'
                     : 'Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.');
             }, 0);
@@ -563,19 +518,13 @@
                 supabase.auth.getSession(),
                 'Oturum doğrulaması zaman aşımına uğradı.'
             );
-            const validSession = activeLoginRole === 'admin'
-                ? isAdminSession(sessionData.session)
-                : isMemberSession(sessionData.session);
-            if (!validSession) {
+            if (!isAdminSession(sessionData.session) && !isMemberSession(sessionData.session)) {
                 await supabase.auth.signOut();
-                showAuthError(activeLoginRole === 'admin'
-                    ? 'Bu hesap yönetici yetkisine sahip değil.'
-                    : 'Bu hesap danışan yetkisine sahip değil.');
+                showAuthError('Bu hesabın giriş yetkisi yok.');
                 return;
             }
             window.closeModal('modal-auth');
-            if (activeLoginRole === 'admin') enterAdminPortal();
-            else enterMemberPortal();
+            openPanel(sessionData.session);
         } catch (error) {
             handleError(error, 'Admin login');
             showAuthError(trMessage(error));
@@ -1806,7 +1755,7 @@
         element.textContent = message;
         element.dataset.status = status;
     };
-    setSyncStatus('offline', 'Yönetici girişi bekleniyor');
+    setSyncStatus('offline', 'Oturum kapalı');
 
     const showOfflineStatus = (lastSync) => {
         const waiting = dataService.getPendingCount(currentUserId);
@@ -2172,7 +2121,7 @@
 
     // The website's application button opens the form directly.
     if (new URLSearchParams(window.location.search).has('basvuru')) {
-        window.enterPortal('user');
+        window.enterPortal();
         window.toggleMembershipForm();
     }
 
@@ -5282,14 +5231,14 @@ window.editMeasurement = (id) => {
     window.deleteExercise = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.exercises.find(e => e.id == id); const result = await dataService.mutate('master_egzersizler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'master_egzersizler', oldData, null, `Egzersiz Silindi: ${oldData.ad}`); await sync(); } };
     window.deleteProgram = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.programs.find(p => p.id == id); const result = await dataService.mutate('programlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'programlar', oldData, null, `Şablon Silindi: ${oldData.program_adi}`); await sync(); } };
     // Deleting a client is permanent and complete (KVKK): the database removes all linked rows
-    // (ON DELETE CASCADE), and their document files are removed from storage here.
+    // (ON DELETE CASCADE), and their document files and login are removed here.
     // No undo entry: it could only restore the profile row. Recovery is from a backup.
     window.deleteMember = async (id) => {
         const member = state.members.find(m => m.id == id);
         if (!member) return;
         await loadMemberData(id); // so the counts in the confirmation are the real ones
         const count = list => (list || []).filter(item => item.member_id == id).length;
-        const answer = prompt(`${member.ad_soyad} ve tüm verileri kalıcı olarak silinecek: ${count(state.measurements)} ölçüm, ${count(state.workouts)} antrenman, ${count(state.diets)} beslenme planı, ${count(state.documents)} belge, haftalık program ve bildirim kayıtları. Bu işlem geri alınamaz. Onaylamak için danışanın adını yazın:`);
+        const answer = prompt(`${member.ad_soyad} ve tüm verileri kalıcı olarak silinecek: ${count(state.measurements)} ölçüm, ${count(state.workouts)} antrenman, ${count(state.diets)} beslenme planı, ${count(state.documents)} belge, haftalık program, bildirim kayıtları ve giriş hesabı. Bu işlem geri alınamaz. Onaylamak için danışanın adını yazın:`);
         if (answer === null) return;
         const normalize = value => String(value || '').trim().toLocaleLowerCase('tr-TR');
         if (normalize(answer) !== normalize(member.ad_soyad)) {
@@ -5319,6 +5268,13 @@ window.editMeasurement = (id) => {
             handleError(e, 'DeleteMember');
             showToast(`Danışan silinemedi: ${trMessage(e)}`, 'error');
             return;
+        }
+        // Last, because the server refuses to delete the login of someone who still has a profile.
+        if (member.auth_user_id) {
+            try { await membershipRequest({ islem: 'hesap_sil', auth_user_id: member.auth_user_id }); } catch (e) {
+                handleError(e, 'DeleteMember login');
+                showToast('Danışan ve verileri silindi, ancak giriş hesabı silinemedi. Supabase panelinden (Authentication > Users) silebilirsiniz.', 'error');
+            }
         }
         try { await sync(); } catch (e) { handleError(e, 'DeleteMember sync'); }
     };
@@ -5678,7 +5634,11 @@ window.editMeasurement = (id) => {
             headers: { apikey: CONFIG.SUPABASE_KEY, 'Content-Type': 'application/json', ...(data.session && { Authorization: `Bearer ${data.session.access_token}` }) },
             body: JSON.stringify(body)
         });
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'İşlem tamamlanamadı. Lütfen tekrar deneyin.');
+        if (!response.ok) {
+            const { error, durum } = await response.json().catch(() => ({}));
+            throw Object.assign(new Error(error || 'İşlem tamamlanamadı. Lütfen tekrar deneyin.'), { durum });
+        }
+        return response.json();
     };
 
     // Membership applications: shown only to the trainer, and never kept in the offline cache (they are strangers' contact details).
@@ -5701,25 +5661,60 @@ window.editMeasurement = (id) => {
         const { data: own } = subscription ? await supabase.from('admin_push_subscriptions').select('endpoint').eq('endpoint', subscription.endpoint) : { data: [] };
         const row = (item, buttons) => `<li><div><strong>${escapeHtml(item.ad_soyad)}</strong><span>${escapeHtml(item.email)}</span><span>${escapeHtml(item.telefon || '')}</span>
             <span>${item.durum === 'bekliyor' ? 'Başvuru' : 'Davet'}: ${new Date(item.karar_tarihi || item.created_at).toLocaleDateString('tr-TR')}</span></div><div class="application-actions">${buttons}</div></li>`;
-        box.innerHTML = `<h2 id="membership-title">Üyelik başvuruları${waiting.length ? ` (${waiting.length})` : ''}</h2>
+        box.innerHTML = `<h2 id="membership-title">Bekleyenler${waiting.length ? ` (${waiting.length})` : ''}</h2>
             ${waiting.length ? `<ul>${waiting.map(item => row(item, `<button type="button" class="btn-primary" onclick="window.decideApplication(${item.id}, true, this)">Onayla</button>
                 <button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, false, this)">Reddet</button>`)).join('')}</ul>` : '<p>Bekleyen başvuru yok.</p>'}
-            ${invitedPeople.length ? `<h3>Davet gönderilenler</h3><ul>${invitedPeople.map(item => row(item, `<button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, true, this)">Daveti yeniden gönder</button>`)).join('')}</ul>` : ''}
+            ${invitedPeople.length ? `<h3>Davet gönderilenler</h3><ul>${invitedPeople.map(item => row(item, `<button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, true, this)">Daveti yeniden gönder</button>
+                <button type="button" class="auth-secondary" onclick="window.copyInviteLink(${item.id}, this)">Davet bağlantısını kopyala</button>`)).join('')}</ul>` : ''}
             ${pushSupported && !own?.length ? '<button type="button" class="auth-secondary application-push" onclick="window.enableApplicationPush(this)">Yeni başvurularda bu cihaza bildirim gönder</button>' : ''}`;
         box.hidden = false;
+        const notice = document.getElementById('applications-notice');
+        notice.textContent = `${waiting.length} yeni üyelik başvurusu`;
+        const count = document.getElementById('applications-count');
+        count.textContent = waiting.length;
+        notice.hidden = count.hidden = !waiting.length;
     }
 
-    window.decideApplication = async (id, onay, button) => {
+    // The applicant already has a login: the trainer chooses, nothing is deleted or sent before the answer.
+    const ACCOUNT_QUESTIONS = {
+        kayitli_uye: ['sifre', name => `${name} zaten üyeniz ve kayıtları duruyor. Kaldığı yerden devam edebilmesi için şifre yenileme e-postası gönderilsin mi? Hiçbir verisi silinmez.`],
+        eski_hesap: ['sil', name => `${name} daha önce üyeydi. Profili ve kayıtları silinmiş, yalnızca eski giriş hesabı duruyor. Eski hesap silinip yeni davet gönderilsin mi? İptal ederseniz hiçbir şey değişmez.`]
+    };
+    window.decideApplication = async (id, onay, button, hesap) => {
         const item = applications.find(application => application.id === id);
         if (!item || (!onay && !confirm(`${item.ad_soyad} adlı kişinin başvurusu reddedilsin mi?`))) return;
         button.disabled = true;
         try {
-            await membershipRequest({ islem: 'karar', id, onay });
-            showToast(onay ? 'Davet e-postası gönderildi.' : 'Başvuru reddedildi.', 'success');
+            await membershipRequest({ islem: 'karar', id, onay, hesap });
+            showToast(hesap === 'sifre' ? 'Şifre yenileme e-postası gönderildi.' : onay ? 'Davet e-postası gönderildi.' : 'Başvuru reddedildi.', 'success');
             await sync();
         } catch (error) {
+            button.disabled = false;
+            const [answer, question] = (!hesap && ACCOUNT_QUESTIONS[error.durum]) || [];
+            if (question) {
+                if (confirm(question(item.ad_soyad))) await window.decideApplication(id, onay, button, answer);
+                return;
+            }
             handleError(error, 'Membership decision');
             showToast(trMessage(error), 'error');
+        }
+    };
+
+    window.copyInviteLink = async (id, button) => {
+        button.disabled = true;
+        const link = membershipRequest({ islem: 'baglanti', id }).then(result => result.baglanti);
+        try {
+            try {
+                // iPhone only allows copying right at the tap, so the clipboard gets the promise, not the finished text.
+                await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link.then(text => new Blob([text], { type: 'text/plain' })) })]);
+            } catch {
+                prompt('Bağlantı otomatik kopyalanamadı. Buradan kopyalayabilirsiniz:', await link);
+            }
+            showToast('Davet bağlantısı hazır. Yalnızca bu kişiye gönderin. E-postadaki eski bağlantı artık geçersiz.', 'success');
+        } catch (error) {
+            handleError(error, 'Invite link');
+            showToast(trMessage(error), 'error');
+        } finally {
             button.disabled = false;
         }
     };
@@ -5769,7 +5764,7 @@ window.editMeasurement = (id) => {
         );
         currentUserId = sessionData.session?.user?.id || null;
         if (!sessionData.session) {
-            setSyncStatus('offline', 'Yönetici girişi bekleniyor');
+            setSyncStatus('offline', 'Oturum kapalı');
             return false;
         }
         if (!navigator.onLine) return syncOffline();

@@ -52,7 +52,7 @@ const MEMBERS = membersArg ? Number(membersArg.split('=')[1]) : 500, MEASUREMENT
     await db.query(`INSERT INTO antrenmanlar (id, member_id, tarih, sablon, setler)
                     SELECT ${BASE} + 4000000 + g, $1, date '2020-01-01' + g, 'PERF antrenman', '[{"ad":"Squat","tekrar":10,"set":4}]'::jsonb FROM generate_series(1, ${HEAVY_WORKOUTS}) g`, [id]);
     await db.query('COMMIT');
-    await db.query('ANALYZE uyeler, olcumler, antrenmanlar, beslenme_planlari');
+    await db.query('VACUUM ANALYZE uyeler, olcumler, antrenmanlar, beslenme_planlari');
     const counts = await db.query('SELECT (SELECT count(*) FROM uyeler) members, (SELECT count(*) FROM olcumler) measurements, (SELECT count(*) FROM antrenmanlar) workouts');
     console.log('Perf data ready:', counts.rows[0]);
   } catch (error) {

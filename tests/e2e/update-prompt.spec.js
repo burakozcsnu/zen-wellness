@@ -16,8 +16,7 @@ const cacheNames = page => page.evaluate(() => caches.keys()).catch(() => null);
 // The splash (z 10000) covers the bar until the app is entered, by design: enter as a visitor does, so the bar must be clickable.
 const enterApp = async (page, signedIn = false) => {
   if (signedIn) return expect(page.locator('#brand-splash')).toBeHidden({ timeout: 20000 }); // a saved login enters on load
-  await page.locator('.brand-splash-logo').click({ force: true }); // endless breathing animation never counts as stable
-  await page.locator('.portal-role-admin').click();
+  await page.locator('#splash-login').click();
   await page.locator('#auth-email').fill(env.adminEmail);
   await page.locator('#auth-password').fill(env.adminPassword);
   await page.locator('#modal-auth button[type="submit"]').click();
@@ -101,8 +100,7 @@ test.describe('new version prompt', () => {
       // The app locks the other tabs until this month has a measurement.
       await rest(admin, 'POST', 'olcumler', { id: stamp + 1, member_id: memberId, tarih: new Date().toLocaleDateString('en-CA'), weight: 80 });
       await page.goto(server.url);
-      await page.locator('.brand-splash-logo').click({ force: true });
-      await page.locator('.portal-role-admin').click();
+      await page.locator('#splash-login').click();
       await page.locator('#auth-email').fill(env.adminEmail);
       await page.locator('#auth-password').fill(env.adminPassword);
       await page.locator('#modal-auth button[type="submit"]').click();

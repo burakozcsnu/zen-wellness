@@ -428,12 +428,12 @@ test.describe('client set logging', () => {
       await expect.poll(alertId).toBeTruthy();
       const first = await alertRow();
       expect(first.sent_at).toBeNull();
-      expect(calls).toEqual([first.alert_id]);
+      await expect.poll(() => calls).toEqual([first.alert_id]);
       expect(Math.abs(new Date(first.due_at).getTime() - Date.now() - 30000)).toBeLessThan(60000); // wall clock keeps running under the paused page clock
 
       await bar.getByRole('button', { name: '+15 sn' }).click();
       await expect.poll(alertId).not.toBe(first.alert_id);
-      expect(calls).toHaveLength(2);
+      await expect.poll(() => calls.length).toBe(2); // the server is called after the row is saved
       expect(calls[1]).toBe(await alertId());
       expect(new Date((await alertRow()).due_at).getTime()).toBeGreaterThan(new Date(first.due_at).getTime() + 10000);
 
@@ -442,6 +442,7 @@ test.describe('client set logging', () => {
 
       await rowOf(screen, 1).getByRole('button', { name: 'Tamam' }).click();
       await expect.poll(alertId).toBeTruthy();
+      await expect.poll(() => calls.length).toBe(3);
       await page.clock.runFor(30000);
       await expect(page.locator('#member-session-rest-text')).toHaveText('Dinlenme bitti');
       await expect.poll(alertId).toBeNull(); // visible at the rest end: no duplicate push
@@ -454,7 +455,7 @@ test.describe('client set logging', () => {
       await page.clock.runFor(30000);
       await page.clock.runFor(5000);
       expect(await alertId()).toBeTruthy();
-      expect(calls).toHaveLength(4);
+      await expect.poll(() => calls.length).toBe(4);
       expect(clean(problems)).toEqual([]);
     });
 

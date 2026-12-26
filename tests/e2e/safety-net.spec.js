@@ -26,6 +26,7 @@ test.describe('logout safety net', () => {
     const toggle = page.locator('.mobile-logo');
     if (await toggle.isVisible() && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     await page.locator('#btn-nutrition').click();
+    await expect(page.locator('.card', { hasText: foodName })).toBeAttached({ timeout: 20000 }); // loaded before a test cuts the connection
   };
   const clickLogout = async page => {
     const toggle = page.locator('.mobile-logo');
@@ -95,8 +96,7 @@ test.describe('logout safety net', () => {
     await context.setOffline(false);
     await page.goto('/');
     await expect(page.locator('#brand-splash')).toBeVisible({ timeout: 20000 });
-    await page.locator('.brand-splash-logo').click({ force: true });
-    await page.locator('.portal-role-admin').click();
+    await page.locator('#splash-login').click();
     await expect(page.locator('#modal-auth')).toBeVisible(); // asks for the password again: no session left
     for (const key of ['trainerpro_sync_queue', 'trainerpro_sync_failed', 'trainerpro_cache', sessionKey]) {
       expect(await stored(page, key), key).toBeNull();
@@ -139,7 +139,7 @@ test.describe('visible errors', () => {
 test.describe('version tag', () => {
   test('shows the real app version', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#version-tag')).toHaveText('v1.3.139 - Zen Wellness Club');
+    await expect(page.locator('#version-tag')).toHaveText('v1.3.140 - Zen Wellness Club');
   });
 });
 
