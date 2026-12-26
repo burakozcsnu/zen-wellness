@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.143';
+    const APP_VERSION = '1.3.144';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -4412,7 +4412,7 @@ window.editMeasurement = (id) => {
     const exercisePicker = (className, name) => `
         <div class="exercise-picker">
             <input type="text" class="ex-select ${className} w-full" aria-label="Egzersiz" placeholder="Egzersiz ara..." autocomplete="off" required value="${escapeHtml(name)}"
-                onfocus="this.select(); window.searchExercise(this, '')" oninput="window.searchExercise(this)" onkeydown="window.exerciseSearchKey(event)">
+                onfocus="this.select(); window.searchExercise(this, '')" oninput="window.searchExercise(this)" onchange="window.confirmExercise(this)" onkeydown="window.exerciseSearchKey(event)">
             <div class="exercise-results" onmousedown="event.preventDefault()" hidden></div>
         </div>`;
     window.searchExercise = (input, keyword = input.value) => {
@@ -4420,17 +4420,24 @@ window.editMeasurement = (id) => {
         const found = state.exercises.filter(ex => d.matchesSearch(`${ex.ad} ${d.normalize(ex).muscles.join(' ')}`, keyword))
             .sort((a, b) => d.matchesSearch(b.ad, keyword) - d.matchesSearch(a.ad, keyword)); // name matches before muscle matches
         const results = input.nextElementSibling;
-        results.innerHTML = found.map(ex => `<button type="button" onclick="window.pickExercise(this)">${escapeHtml(ex.ad)}</button>`).join('') || '<p>Sonuç bulunamadı.</p>';
+        const option = (name, label) => `<button type="button" data-name="${escapeHtml(name)}" onclick="window.pickExercise(this)">${escapeHtml(label)}</button>`;
+        const typed = exerciseName(keyword);
+        results.innerHTML = found.map(ex => option(ex.ad, ex.ad)).join('')
+            + (typed && !libraryExercise(typed) ? option(typed, `+ Yeni egzersiz: ${typed}`) : '')
+            || '<p>Sonuç bulunamadı.</p>';
         results.scrollTop = 0;
         const opening = results.hidden;
         results.hidden = false;
         if (opening) input.parentElement.scrollIntoView({ block: 'start' }); // room for the list below the box, also above a phone's keyboard
-        // Free text would be saved as an exercise nobody has: only a name from the list is accepted. An untouched name (opened list) stays valid.
-        if (keyword) input.setCustomValidity(state.exercises.some(ex => ex.ad === input.value) ? '' : 'Listeden bir egzersiz seçin.');
+    };
+    const exerciseName = text => text.trim().replace(/\s+/g, ' ');
+    // The same name in another spelling ("squat", "SQUAT") is the same exercise.
+    const libraryExercise = name => {
+        const key = window.TrainerProExerciseDomain.searchKey(name);
+        return state.exercises.find(ex => ex.ad === name) || state.exercises.find(ex => window.TrainerProExerciseDomain.searchKey(ex.ad) === key);
     };
     const setExercise = (input, name) => {
         input.value = name;
-        input.setCustomValidity('');
         const wrapper = input.closest('.set-row-wrapper');
         const bodyweight = wrapper.querySelector('.s-bodyweight');
         if (!bodyweight) return;
@@ -4440,9 +4447,34 @@ window.editMeasurement = (id) => {
     };
     window.pickExercise = (button) => {
         const results = button.parentElement;
-        setExercise(results.previousElementSibling, button.textContent);
+        setExercise(results.previousElementSibling, button.dataset.name);
         results.previousElementSibling.focus();
         results.hidden = true;
+    };
+    // A name typed without choosing from the list: the library's spelling if it is there, otherwise a new exercise.
+    window.confirmExercise = (input) => {
+        const name = exerciseName(input.value);
+        setExercise(input, libraryExercise(name)?.ad ?? name);
+    };
+    // Adds the names in these boxes that the library does not have yet, so that a workout or template never names an unknown exercise.
+    const addMissingExercises = async (inputs) => {
+        for (const input of inputs) {
+            const name = exerciseName(input.value);
+            if (!name) continue;
+            const known = libraryExercise(name);
+            input.value = known?.ad ?? name;
+            if (known) continue;
+            const equipment = input.closest('.set-row-wrapper').querySelector('.s-bodyweight')?.checked ? 'Vücut ağırlığı' : '';
+            const exercise = {
+                id: window.TrainerProDataService.newId(), ad: name, brans: 'Fitness', classifications: [],
+                gruplar: JSON.stringify({ bodyPart: '', branch: 'Fitness', muscles: [], equipment, level: '' })
+            };
+            const { error } = await dataService.mutate('master_egzersizler', 'upsert', exercise);
+            if (error) throw error;
+            state.exercises.push(exercise); // the same new name further down the form, or a second try, finds it
+            window.pushToUndoLog('INSERT', 'master_egzersizler', null, exercise, `Egzersiz: ${name}`);
+            showToast(`Kütüphaneye eklendi: ${name}`, 'info');
+        }
     };
     window.exerciseSearchKey = (event) => {
         const results = event.target.nextElementSibling;
@@ -4460,10 +4492,6 @@ window.editMeasurement = (id) => {
         const picker = event.target.closest?.('.exercise-picker');
         if (!picker || picker.contains(event.relatedTarget)) return;
         picker.querySelector('.exercise-results').hidden = true;
-        const input = picker.querySelector('input');
-        const d = window.TrainerProExerciseDomain;
-        const typed = input.validity.customError && state.exercises.find(ex => d.searchKey(ex.ad) === d.searchKey(input.value.trim()));
-        if (typed) setExercise(input, typed.ad); // the full name typed in another spelling counts as chosen
     });
 
     // Kopyalama Butonunu Tetikleyen Fonksiyon
@@ -4521,10 +4549,11 @@ window.editMeasurement = (id) => {
 
     window.saveWorkout = (e) => whileSaving(e, async () => {
         e.preventDefault();
+        await addMissingExercises(e.target.querySelectorAll('.s-name'));
         const setler = [];
 
         // 1. Ana egzersiz bloklarını dön
-        document.querySelectorAll('.set-row-wrapper').forEach(wrapper => {
+        e.target.querySelectorAll('.set-row-wrapper').forEach(wrapper => {
             const exName = wrapper.querySelector('.s-name').value;
             const vucut = wrapper.querySelector('.s-bodyweight').checked;
 
@@ -5004,8 +5033,9 @@ window.editMeasurement = (id) => {
         container.appendChild(div);
     };
 
-    window.handleProgramSubmit = async (e) => {
+    window.handleProgramSubmit = (e) => whileSaving(e, async () => {
         e.preventDefault();
+        await addMissingExercises(e.target.querySelectorAll('.p-ex-name'));
         const existingId = document.getElementById('edit-program-id').value;
         const id = existingId || window.TrainerProDataService.newId();
         const name = document.getElementById('p-name').value;
@@ -5024,7 +5054,7 @@ window.editMeasurement = (id) => {
         await sync();
         window.closeModal('modal-program');
         showToast("Şablon kaydedildi!", 'info');
-    };
+    });
 
     window.showProgramDetail = (id) => {
         try {

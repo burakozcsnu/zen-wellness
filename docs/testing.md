@@ -42,7 +42,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Feature | Test | Status |
 |---|---|---|
 | Saved login: neither the start screen, the login form nor the other role's panel is painted, not even for a moment; a login that is no longer valid brings the start screen back; copper login buttons in both themes | `auth.spec.js` (start screen) | passing (desktop + phone + `phone-safari`) |
-| Workout form: exercise search box (Turkish letters, only names from the list accepted, list fully visible), body weight sets without kg or with added weight, shown to trainer and client; no 1RM estimate for them | `trainer-programs.spec.js`, `exercise-domain.test.js` | passing (desktop + phone) |
+| Workout form: exercise search box (Turkish letters, list fully visible; a new name is added to the library once, from a workout or a template), body weight sets without kg or with added weight, shown to trainer and client; no 1RM estimate for them | `trainer-programs.spec.js`, `exercise-domain.test.js` | passing (desktop + phone) |
 | Logged-out splash, one login form for everybody | `crawl.spec.js` | passing locally (desktop + phone) |
 | Trainer: every sidebar view opens | `crawl.spec.js` | passing locally (desktop + phone) |
 | Client: every portal tab opens | `crawl.spec.js` | passing locally (desktop + phone) |

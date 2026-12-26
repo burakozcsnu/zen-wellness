@@ -41,7 +41,6 @@ test.describe('workout and diet plans', () => {
     await picker.fill('SQUAT'); // capital letters, part of the name
     await expect(block.locator('.exercise-results button').first()).toContainText(/squat/i);
     await expect(block.locator('.exercise-results button').first()).toBeInViewport();
-    expect(await picker.evaluate(input => input.checkValidity())).toBe(false); // free text is not an exercise
     await block.locator('.exercise-results button', { hasText: /^Barbell Back Squat$/ }).click();
     const exercise = await picker.inputValue();
     expect(exercise).toBe('Barbell Back Squat');
@@ -96,6 +95,73 @@ test.describe('workout and diet plans', () => {
     } finally {
       await rest(admin, 'DELETE', `workout_sessions?metadata->>workoutId=eq.${copy.id}`); // other tests expect a client without logged sets
       await rest(admin, 'DELETE', `antrenmanlar?id=eq.${copy.id}`);
+    }
+  });
+
+  test('a new exercise typed in a workout or a template is added to the library once', async ({ page, problems }) => {
+    const stamp = Date.now();
+    const [fromWorkout, fromTemplate, template] = [`E2E Zıplama ${stamp}`, `E2E Köprü ${stamp}`, `E2E Şablon ${stamp}`];
+    const library = name => rest(admin, 'GET', `master_egzersizler?select=*&ad=ilike.${encodeURIComponent(name)}`);
+    const saved = async (table, column, value) => (await rest(admin, 'GET', `${table}?select=*&${column}=eq.${encodeURIComponent(value)}`))[0];
+    page.on('dialog', dialog => dialog.accept());
+    try {
+      await login(page, 'admin', env.adminEmail, env.adminPassword);
+      await page.locator('.member-card', { hasText: memberName }).click({ timeout: 20000 });
+      // A template edited earlier leaves its rows in the closed window: saving a workout must not read them.
+      await page.evaluate(() => { window.openModal('modal-program'); window.addExerciseRowToTemplate('Push-Up'); window.closeModal('modal-program'); });
+      await page.locator('#btn-tab-workouts').click();
+      await page.getByRole('button', { name: /Yeni Antrenman/ }).click();
+      await page.locator('#w-name').fill(`E2E Yeni ${stamp}`);
+      const rows = page.locator('#set-rows-container .set-row-wrapper');
+      const add = async (index, name) => {
+        await page.getByRole('button', { name: '+ Egzersiz Ekle' }).click();
+        await rows.nth(index).getByLabel('Egzersiz', { exact: true }).fill(name);
+      };
+      await add(0, fromWorkout);
+      await rows.nth(0).getByRole('button', { name: `+ Yeni egzersiz: ${fromWorkout}` }).click();
+      await rows.nth(0).getByText('Vücut ağırlığı').click();
+      await rows.nth(0).getByLabel('Tekrar').fill('10');
+      await add(1, `  ${fromWorkout.toUpperCase()} `); // the same new name again, only typed, in another spelling
+      await rows.nth(1).getByLabel('Ağırlık (kg)', { exact: true }).fill('5');
+      await rows.nth(1).getByLabel('Tekrar').fill('8');
+      await add(2, 'barbell back SQUAT'); // in the library already: its own spelling is used
+      await rows.nth(2).getByLabel('Ağırlık (kg)', { exact: true }).fill('40');
+      await expect(rows.nth(2).getByLabel('Egzersiz', { exact: true })).toHaveValue('Barbell Back Squat');
+      await rows.nth(2).getByLabel('Tekrar').fill('5');
+      await page.getByRole('button', { name: 'Antrenmanı Kaydet' }).click();
+      await expect.poll(async () => Boolean(await saved('antrenmanlar', 'sablon', `E2E Yeni ${stamp}`)), { timeout: 15000 }).toBe(true);
+      const sets = JSON.parse((await saved('antrenmanlar', 'sablon', `E2E Yeni ${stamp}`)).setler);
+      expect(sets.map(set => set.ad)).toEqual([fromWorkout, fromWorkout, 'Barbell Back Squat']);
+      const added = (await rest(admin, 'GET', `master_egzersizler?select=*&ad=like.*${stamp}`));
+      expect(added.map(ex => ex.ad)).toEqual([fromWorkout]);
+      expect(JSON.stringify(added[0].gruplar)).toContain('Vücut ağırlığı'); // ticked by itself next time
+      expect((await library('barbell back squat')).length).toBe(1);
+      await expect(page.locator('#modal-workout')).toBeHidden();
+
+      // An older template that names an exercise the library lacks can be edited and saved; saving adds the exercise.
+      await rest(admin, 'POST', 'programlar', { id: stamp, program_adi: template, detaylar: JSON.stringify([{ ad: 'Barbell Back Squat' }, { ad: fromTemplate }]) });
+      await page.reload();
+      await expect(page.locator('.member-card').first()).toBeVisible({ timeout: 20000 });
+      await page.evaluate(() => window.nav('programs-view')); // templates are loaded when their page is opened
+      const card = page.locator('.card', { hasText: template });
+      await expect(async () => {
+        if (!(await card.isVisible())) await page.locator('#programs-by-branch .accordion', { has: card }).locator('.acc-header').click({ timeout: 2000 });
+        await card.locator('.btn-edit').click({ timeout: 2000 });
+      }).toPass({ timeout: 20000 });
+      const boxes = page.locator('#modal-program').getByLabel('Egzersiz', { exact: true });
+      await expect(boxes.nth(1)).toHaveValue(fromTemplate);
+      await page.locator('#modal-program').getByRole('button', { name: '+ Egzersiz' }).click();
+      await boxes.nth(2).fill(`${fromTemplate} B`);
+      await boxes.nth(2).press('Enter'); // chooses the new name, does not submit yet
+      await expect(page.locator('#modal-program')).toBeVisible();
+      await page.locator('#modal-program button[type="submit"]').click();
+      await expect.poll(async () => JSON.parse((await saved('programlar', 'id', stamp)).detaylar).length, { timeout: 15000 }).toBe(3);
+      expect((await library(fromTemplate)).length).toBe(1);
+      expect((await library(`${fromTemplate} B`)).length).toBe(1);
+      expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
+    } finally {
+      await rest(admin, 'DELETE', `programlar?id=eq.${stamp}`).catch(() => {});
+      await rest(admin, 'DELETE', `master_egzersizler?ad=like.*${stamp}*`).catch(() => {});
     }
   });
 
