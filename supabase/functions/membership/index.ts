@@ -32,26 +32,25 @@ const db = async (path: string, options: RequestInit = {}) => {
 
 const clean = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
-const tellTrainer = async (name: string, email: string, phone: string) => {
+const tellTrainer = async (subject: string, text: string, push: { title: string; body: string; tag: string }) => {
     const mail = fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-            from: sender, to: trainerInbox, subject: 'Yeni üyelik başvurusu',
-            text: `Yeni bir üyelik başvurusu var.\n\nAd Soyad: ${name}\nE-posta: ${email}\nTelefon: ${phone || '-'}\n\nOnaylamak veya reddetmek için yönetici panelini açın: ${APP}`
+            from: sender, to: trainerInbox, subject, text
         })
     }).then(response => { if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`); });
-    const push = db('admin_push_subscriptions?select=endpoint,p256dh,auth').then(rows => Promise.all(rows.map(async (row: any) => {
+    const pushes = db('admin_push_subscriptions?select=endpoint,p256dh,auth').then(rows => Promise.all(rows.map(async (row: any) => {
         try {
             await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-                JSON.stringify({ title: 'Yeni üyelik başvurusu', body: 'Onaylamak veya reddetmek için dokunun.', tag: 'uyelik-basvurusu', url: './' }), { timeout: 10000 });
+                JSON.stringify({ ...push, url: './' }), { timeout: 10000 });
         } catch (error: any) {
             if (![404, 410].includes(error?.statusCode)) throw error;
             await db(`admin_push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, { method: 'DELETE' });
         }
     })));
-    // The application is already saved and visible in the panel, so a failed message must not fail the applicant.
-    for (const result of await Promise.allSettled([mail, push])) if (result.status === 'rejected') console.error('Trainer message failed:', String(result.reason));
+    // What it is about is already saved and visible in the panel, so a failed message must not fail the sender.
+    for (const result of await Promise.allSettled([mail, pushes])) if (result.status === 'rejected') console.error('Trainer message failed:', String(result.reason));
 };
 
 const apply = async (body: any) => {
@@ -67,14 +66,31 @@ const apply = async (body: any) => {
     const saved = await call('/rest/v1/uyelik_basvurulari', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ad_soyad: name, email, telefon: phone }) });
     if (saved.status === 409) return reply(200, { ok: true }); // already waiting: same answer, so nobody can test addresses
     if (!saved.ok) throw new Error(`uyelik_basvurulari insert: HTTP ${saved.status}`);
-    await tellTrainer(name, email, phone);
+    await tellTrainer('Yeni üyelik başvurusu',
+        `Yeni bir üyelik başvurusu var.\n\nAd Soyad: ${name}\nE-posta: ${email}\nTelefon: ${phone || '-'}\n\nOnaylamak veya reddetmek için yönetici panelini açın: ${APP}`,
+        { title: 'Yeni üyelik başvurusu', body: 'Onaylamak veya reddetmek için dokunun.', tag: 'uyelik-basvurusu' });
     return reply(200, { ok: true });
 };
 
-const isTrainer = async (authorization: string | null) => {
-    if (!authorization) return false;
+const caller = async (authorization: string | null) => {
+    if (!authorization) return null;
     const response = await call('/auth/v1/user', { headers: { Authorization: authorization } });
-    return response.ok && (await response.json()).app_metadata?.role === 'admin';
+    return response.ok ? await response.json() : null;
+};
+const isTrainer = async (authorization: string | null) => (await caller(authorization))?.app_metadata?.role === 'admin';
+
+// A client has just added a document: tells the trainer who, never what kind (health data).
+const documentAdded = async (body: any, authorization: string | null) => {
+    const user = await caller(authorization);
+    if (!user) return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
+    const [member] = await db(`uyeler?select=id,ad_soyad&auth_user_id=eq.${user.id}`);
+    const [document] = member && Number.isSafeInteger(body.id) ? await db(`dokumanlar?select=yol&member_id=eq.${member.id}&id=eq.${body.id}`) : [];
+    // The upload time is in the file name: an old document cannot be announced again and again.
+    const added = Number(document?.yol.match(/\/danisan_(\d+)_/)?.[1]);
+    if (!(Math.abs(Date.now() - added) < 15 * 60000)) return reply(404, { error: 'Belge bulunamadı.' });
+    await tellTrainer('Yeni danışan belgesi', `${clean(member.ad_soyad)} yeni bir belge yükledi.\n\nGörmek için yönetici panelinde danışanın Dökümanlar sekmesini açın: ${APP}`,
+        { title: 'Yeni danışan belgesi', body: 'Bir danışanınız belge yükledi.', tag: 'danisan-belgesi' });
+    return reply(200, { ok: true });
 };
 
 // Asks Supabase Auth for an invitation. The answer is { data } or { refused: the reply for the trainer }.
@@ -167,6 +183,7 @@ Deno.serve(async request => {
     try {
         const body = await request.json().catch(() => null);
         if (body?.islem === 'basvur') return await apply(body);
+        if (body?.islem === 'belge') return await documentAdded(body, request.headers.get('authorization'));
         if (!['karar', 'baglanti', 'hesap_sil'].includes(body?.islem)) return reply(400, { error: 'Geçersiz istek.' });
         if (!await isTrainer(request.headers.get('authorization'))) return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
         if (body.islem === 'hesap_sil') return await removeAccount(body);

@@ -121,6 +121,44 @@ test.describe('client portal actions', () => {
     expect(problems).toEqual([]);
   });
 
+  test('Belgeler: the client uploads a document, sees it in the list and opens it; other file types are refused', async ({ page, problems }) => {
+    const name = `E2E Belge ${Date.now()}`;
+    const announced = [];
+    // The trainer's mail and push are covered by the function's own tests: none is sent from here.
+    await page.route('**/functions/v1/membership', route => { announced.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-portal-tab="documents"]').click();
+    const section = page.locator('[data-portal-section="documents"]');
+    const send = async (file, mimeType) => {
+      await section.getByLabel('Belge adı').fill(name);
+      await section.getByLabel('Dosya').setInputFiles({ name: file, mimeType, buffer: Buffer.from('%PDF-1.4 e2e') });
+      await section.getByRole('button', { name: 'Belge Yükle' }).click();
+    };
+    try {
+      await send('not.html', 'text/html');
+      await expect(page.getByText('Yalnızca PDF, JPG veya PNG yükleyebilirsiniz.')).toBeVisible();
+      await send('Şubat Kan Testi.PDF', 'application/pdf');
+      const item = section.locator('li', { hasText: name });
+      await expect(item).toBeVisible({ timeout: 20000 });
+      const [row] = await rest(admin, 'GET', `dokumanlar?select=id,yol,tip,member_id&adi=eq.${encodeURIComponent(name)}`);
+      expect(row).toMatchObject({ tip: 'Kan Testi', member_id: memberId });
+      expect(row.yol).toMatch(/\/danisan_\d+_Subat_Kan_Testi\.pdf$/);
+      expect(announced).toEqual([{ islem: 'belge', id: row.id }]);
+      const signed = page.waitForResponse(response => response.url().includes('/object/sign/dokumanlar/'));
+      const [popup] = await Promise.all([page.waitForEvent('popup'), item.getByRole('button', { name: 'Aç' }).click()]);
+      expect((await signed).status()).toBe(200);
+      await popup.close();
+      expect(problems).toEqual([]);
+    } finally {
+      const rows = await rest(admin, 'GET', `dokumanlar?select=id,yol&adi=eq.${encodeURIComponent(name)}`);
+      for (const row of rows) {
+        await rest(admin, 'DELETE', `dokumanlar?id=eq.${row.id}`);
+        await fetch(`${env.url}/storage/v1/object/dokumanlar`, { method: 'DELETE', headers: { apikey: env.publishableKey, Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [row.yol] }) });
+      }
+    }
+  });
+
   test('contact: the login form and the client home open an e-mail to the club', async ({ page }) => {
     const address = 'mailto:iletisim@zensinop.live';
     await page.goto('/');

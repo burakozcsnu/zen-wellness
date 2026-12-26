@@ -461,6 +461,35 @@ async function migrate() {
       );
     `);
 
+    // Client documents: a client may ADD a danisan_* PDF or photo to their own folder and list. No replacing, no deleting.
+    await createPolicies(`
+      DROP POLICY IF EXISTS "dokumanlar_storage_member_document_insert" ON storage.objects;
+      CREATE POLICY "dokumanlar_storage_member_document_insert"
+      ON storage.objects FOR INSERT TO authenticated
+      WITH CHECK (
+        bucket_id = 'dokumanlar'
+        AND name ~ '^[0-9]+/danisan_[0-9]+_[A-Za-z0-9._-]+\\.(pdf|jpg|jpeg|png)$'
+        AND EXISTS (
+          SELECT 1 FROM public.uyeler u
+          WHERE u.auth_user_id = auth.uid()
+            AND u.id::text = (storage.foldername(name))[1]
+        )
+      );
+
+      DROP POLICY IF EXISTS "dokumanlar_member_document_insert" ON dokumanlar;
+      CREATE POLICY "dokumanlar_member_document_insert"
+      ON dokumanlar FOR INSERT TO authenticated
+      WITH CHECK (
+        tip IN ('Kan Testi', 'Diğer')
+        AND yol ~ ('^' || member_id::text || '/danisan_[0-9]+_[A-Za-z0-9._-]+\\.(pdf|jpg|jpeg|png)$')
+        AND EXISTS (
+          SELECT 1 FROM uyeler
+          WHERE uyeler.id = dokumanlar.member_id
+            AND uyeler.auth_user_id = auth.uid()
+        )
+      );
+    `);
+
     // Membership applications: the trainer may read them; only the membership function (service key) writes.
     await createPolicies(`
       ALTER TABLE uyelik_basvurulari ENABLE ROW LEVEL SECURITY;

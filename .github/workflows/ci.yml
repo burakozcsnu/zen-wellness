@@ -1,12 +1,9 @@
 name: CI
 
-# Runs on every pull request and on pushes to non-main branches.
+# Runs once per change to a pull request (not also on the push), or by hand with the "Run workflow" button.
 # Never touches production: database tests use the separate "zen-test" Supabase project.
 on:
   pull_request:
-  push:
-    branches-ignore:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -44,7 +41,7 @@ jobs:
   e2e:
     needs: unit
     runs-on: ubuntu-latest
-    # One job at a time on the shared zen-test database: two runs (push + pull request, or the weekly perf run)
+    # One job at a time on the shared zen-test database: two runs (two pull requests, or the weekly perf run)
     # rebuilding the same database at once made each other fail with "policy already exists".
     concurrency:
       group: zen-test-database

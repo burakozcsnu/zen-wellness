@@ -1,4 +1,6 @@
-// Monday e-mail to each client: last week's training days and attendance, this week's sessions. No weight, measurement or health data (KVKK).
+// Monday e-mail to each client: training progress and attendance of last week, this week's sessions, a general nutrition reminder.
+// No weight, measurement, nutrition plan or health data (KVKK). Written as a plain letter with links to the sender's own domain only:
+// banners, big buttons and links to other domains push a mail to Promotions or junk.
 // Deployed with --no-verify-jwt: pg_cron calls it with the cron secret, unsubscribe links carry their own signature.
 const env = (name: string) => {
     const value = Deno.env.get(name);
@@ -11,7 +13,7 @@ const cronSecret = env('CRON_SECRET');
 const resendKey = env('RESEND_API_KEY');
 const sender = env('FORWARD_FROM');
 const unsubscribeSecret = env('UNSUBSCRIBE_SECRET');
-const APP = 'https://burakozcsnu.github.io/zen-wellness/';
+const APP = 'https://www.zensinop.live/uygulama.html'; // forwards to the app
 const UNSUBSCRIBE_PAGE = 'https://www.zensinop.live/abonelik.html';
 const SELF = `${supabaseUrl}/functions/v1/weekly-summary`;
 const DAY_MS = 86400000;
@@ -38,22 +40,48 @@ const isSigned = async (member: string, token: string) => /^\d+$/.test(member) &
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`);
 const localDate = (time: number) => new Date(time + 3 * 3600000).toISOString().slice(0, 10); // Türkiye is UTC+3 all year
 
-const render = (name: string, trained: number, attended: number, schedules: any[], page: string) => {
-    const sessions = schedules.map(row => `${DAYS[row.day_of_week - 1]} ${row.start_time.slice(0, 5)} · ${row.branch || 'Seans'}`);
-    const last = [trained ? `${trained} gün antrenman yaptınız.` : 'Kayıtlı antrenmanınız yok.', attended ? `${attended} seansa katılacağınızı bildirdiniz.` : ''].filter(Boolean);
-    const text = [`Merhaba ${name},`, '', 'Geçen hafta', ...last, '', 'Bu haftaki seanslarınız', ...(sessions.length ? sessions : ['Planlanmış seansınız yok.']),
-        '', `Uygulamayı aç: ${APP}`, '', `Bu e-postaları almak istemiyorsanız: ${page}`].join('\n');
-    const html = `<!DOCTYPE html><html lang="tr"><body style="margin:0;padding:0;background:#f4efe9;font-family:Arial,Helvetica,sans-serif;color:#2b2420;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4efe9;"><tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:14px;overflow:hidden;">
-<tr><td align="center" style="background:#0b0b0b;padding:26px 20px;"><div style="color:#e4ba94;font-size:30px;font-weight:bold;letter-spacing:4px;">ZEN</div>
-<div style="color:#e4ba94;font-size:12px;letter-spacing:3px;padding-top:4px;">WELLNESS CLUB</div></td></tr>
-<tr><td style="padding:28px 26px;font-size:16px;line-height:1.55;"><h1 style="margin:0 0 14px;font-size:21px;">Merhaba ${escapeHtml(name)},</h1>
-<h2 style="margin:0 0 6px;font-size:16px;color:#7a4a1c;">Geçen hafta</h2><p style="margin:0 0 18px;">${last.join('<br>')}</p>
-<h2 style="margin:0 0 6px;font-size:16px;color:#7a4a1c;">Bu haftaki seanslarınız</h2><p style="margin:0 0 22px;">${sessions.length ? sessions.map(escapeHtml).join('<br>') : 'Planlanmış seansınız yok.'}</p>
-<a href="${APP}" style="display:inline-block;background:#0b0b0b;color:#e4ba94;text-decoration:none;font-weight:bold;padding:14px 24px;border-radius:10px;">Uygulamayı aç</a></td></tr>
-<tr><td style="padding:16px 26px 24px;border-top:1px solid #eadfd4;font-size:13px;line-height:1.5;color:#6b5d52;">Haftalık özet almak istemiyorsanız <a href="${escapeHtml(page)}" style="color:#7a4a1c;">abonelikten çıkın</a>.</td></tr>
-</table></td></tr></table></body></html>`;
+const isoDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+const shortDate = (time: number) => new Date(time).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+// Training days of the last four weeks, oldest first, and the sets logged last week.
+const progress = (sessions: any[], completions: any[], monday: number) => {
+    const days = new Set([...sessions.map(row => localDate(Date.parse(row.started_at))), ...completions.map(row => row.completion_date)]);
+    const weeks = [4, 3, 2, 1].map(ago => [...days].filter(day => day >= isoDay(monday - ago * 7 * DAY_MS) && day < isoDay(monday - (ago - 1) * 7 * DAY_MS)).length);
+    const sets = sessions.filter(row => localDate(Date.parse(row.started_at)) >= isoDay(monday - 7 * DAY_MS))
+        .reduce((sum, row) => sum + row.workout_session_steps.length, 0);
+    const [before, last] = weeks.slice(2);
+    const change = last === before ? 'Önceki haftayla aynı.' : `Önceki haftaya göre ${Math.abs(last - before)} gün ${last > before ? 'fazla' : 'az'}.`;
+    return [
+        last ? `${last} gün antrenman yaptınız. ${change}` : 'Kayıtlı antrenmanınız yok.',
+        ...(sets ? [`${sets} set kaydettiniz.`] : []),
+        ...(weeks.some(Boolean) ? [`Son 4 haftadaki antrenman günleriniz: ${weeks.join(', ')}`] : [])
+    ];
+};
+
+// Last week's planned sessions and what the client answered. A session counts from the day it was put in the schedule.
+const attendanceDigest = (schedules: any[], attendance: any[], monday: number) => {
+    const answers = new Map(attendance.map(row => [`${row.schedule_id}|${row.occurrence_date}`, row.status]));
+    const planned = schedules.map(row => ({ row, date: isoDay(monday + (row.day_of_week - 8) * DAY_MS) }))
+        .filter(({ row, date }) => !row.created_at || localDate(Date.parse(row.created_at)) <= date)
+        .map(({ row, date }) => answers.get(`${row.id}|${date}`));
+    if (!planned.length) return ['Planlanmış seansınız yoktu.'];
+    const count = (status?: string) => planned.filter(answer => answer === status).length;
+    return [`Planlanan seans: ${planned.length}`, `Katılacağınızı bildirdiğiniz: ${count('attending')}`, `Katılamayacağınızı bildirdiğiniz: ${count('declined')}`,
+        ...(count() ? [`Yanıt vermediğiniz: ${count()}`] : [])];
+};
+
+const render = (name: string, blocks: [string, string[]][], page: string) => {
+    const hello = `Merhaba ${name.trim().split(/\s+/)[0]},`.replace(' ,', ',');
+    const close = 'Sorunuz olursa bu e-postayı yanıtlayabilirsiniz.';
+    const text = [hello, '', ...blocks.flatMap(([title, lines]) => [title, ...lines, '']), `Ayrıntılar uygulamada: ${APP}`, close, '', 'Zen Wellness Club', '', `Bu haftalık özeti almak istemiyorsanız: ${page}`].join('\n');
+    const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Haftalık özet</title></head>
+<body style="margin:0;padding:20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#2b2420;background:#ffffff;"><div style="max-width:520px;">
+<p>${escapeHtml(hello)}</p>
+${blocks.map(([title, lines]) => `<h2 style="margin:22px 0 4px;font-size:16px;color:#7a4a1c;">${escapeHtml(title)}</h2><p style="margin:0;">${lines.map(escapeHtml).join('<br>')}</p>`).join('\n')}
+<p style="margin:22px 0;">Ayrıntılar <a href="${APP}" style="color:#7a4a1c;">uygulamada</a>. ${close}</p>
+<p>Zen Wellness Club</p>
+<p style="font-size:13px;color:#6b5d52;">Bu haftalık özeti almak istemiyorsanız <a href="${escapeHtml(page)}" style="color:#7a4a1c;">abonelikten çıkın</a>.</p>
+</div></body></html>`;
     return { text, html };
 };
 
@@ -61,8 +89,8 @@ const render = (name: string, trained: number, attended: number, schedules: any[
 const sendAll = async (testTo?: string) => {
     const today = localDate(Date.now());
     const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS;
-    const from = new Date(monday - 7 * DAY_MS).toISOString().slice(0, 10);
-    const until = new Date(monday).toISOString().slice(0, 10);
+    const [monthAgo, from, until] = [28, 7, 0].map(days => isoDay(monday - days * DAY_MS));
+    const lastWeek = `${shortDate(monday - 7 * DAY_MS)} – ${shortDate(monday - DAY_MS)}`;
     // shortcut: one run must finish in 150 s and Resend's free plan has a daily limit; split into batches before reaching about 100 clients.
     const [members, optouts] = await Promise.all([
         db('uyeler?select=id,ad_soyad,email&email=not.is.null&auth_user_id=not.is.null&degerlendirme_tamamlandi=is.true&order=id'),
@@ -76,20 +104,26 @@ const sendAll = async (testTo?: string) => {
         try {
             const own = `member_id=eq.${member.id}`;
             const [sessions, completions, attendance, schedules] = await Promise.all([
-                db(`workout_sessions?select=started_at&${own}&status=eq.completed&started_at=gte.${from}T00:00:00%2B03:00&started_at=lt.${until}T00:00:00%2B03:00`),
-                db(`workout_completions?select=completion_date&${own}&completed=is.true&completion_date=gte.${from}&completion_date=lt.${until}`),
-                db(`schedule_attendance?select=id&${own}&status=eq.attending&occurrence_date=gte.${from}&occurrence_date=lt.${until}`),
-                db(`weekly_program_schedule?select=day_of_week,start_time,branch&${own}&order=day_of_week,start_time`)
+                db(`workout_sessions?select=started_at,workout_session_steps(id)&workout_session_steps.completed=is.true&${own}&status=eq.completed&started_at=gte.${monthAgo}T00:00:00%2B03:00&started_at=lt.${until}T00:00:00%2B03:00`),
+                db(`workout_completions?select=completion_date&${own}&completed=is.true&completion_date=gte.${monthAgo}&completion_date=lt.${until}`),
+                db(`schedule_attendance?select=schedule_id,occurrence_date,status&${own}&occurrence_date=gte.${from}&occurrence_date=lt.${until}`),
+                db(`weekly_program_schedule?select=id,created_at,day_of_week,start_time,branch&${own}&order=day_of_week,start_time`)
             ]);
-            const trained = new Set([...sessions.map((row: any) => localDate(Date.parse(row.started_at))), ...completions.map((row: any) => row.completion_date)]).size;
+            const planned = schedules.map((row: any) => `${DAYS[row.day_of_week - 1]} ${row.start_time.slice(0, 5)} · ${row.branch || 'Seans'}`);
+            const blocks: [string, string[]][] = [
+                [`Gelişiminiz (${lastWeek})`, progress(sessions, completions, monday)],
+                ['Geçen haftaki seanslarınız', attendanceDigest(schedules, attendance, monday)],
+                ['Bu haftaki seanslarınız', planned.length ? planned : ['Planlanmış seansınız yok.']],
+                ['Beslenme hatırlatması', ['Beslenme düzeninizi bu hafta da koruyun ve planınıza sadık kalın.']]
+            ];
             const query = testTo ? '' : `m=${member.id}&t=${await sign(String(member.id))}`;
             const response = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
                 // A second run in the same week does not send the mail again (Resend remembers the key for 24 hours).
                 headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', ...(!testTo && { 'Idempotency-Key': `weekly-${member.id}-${until}` }) },
                 body: JSON.stringify({
-                    from: sender, to: testTo || member.email, subject: `${testTo ? '[TEST] ' : ''}Zen Wellness Club haftalık özetiniz`,
-                    ...render(member.ad_soyad || '', trained, attendance.length, schedules, `${UNSUBSCRIBE_PAGE}?${query}`),
+                    from: sender, to: testTo || member.email, subject: `${testTo ? '[TEST] ' : ''}Geçen haftanız: ${lastWeek}`,
+                    ...render(member.ad_soyad || '', blocks, `${UNSUBSCRIBE_PAGE}?${query}`),
                     ...(!testTo && { headers: { 'List-Unsubscribe': `<${SELF}?${query}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } })
                 })
             });

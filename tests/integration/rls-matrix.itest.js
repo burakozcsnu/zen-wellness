@@ -239,6 +239,41 @@ describe('RLS permissions matrix (test database)', () => {
     }
   });
 
+  it('documents: a client may only add a danisan_* PDF or photo to their own folder and list, and cannot replace or delete it', async () => {
+    const storage = (token, method, path, options = {}) => fetch(`${env.url}/storage/v1/object/${path}`, {
+      method, headers: { apikey: env.publishableKey, Authorization: `Bearer ${token}`, ...options.headers }, body: options.body
+    });
+    const upload = (token, path, headers = {}) => storage(token, 'POST', `dokumanlar/${path}`, { body: Buffer.from('%PDF-1.4'), headers: { 'Content-Type': 'application/pdf', ...headers } });
+    const file = (member, name = `danisan_${uid()}_kan.pdf`) => `${member}/${name}`;
+    const own = file(memberA);
+    const refused = [file(memberB), file(memberA, `rapor_${uid()}.pdf`), file(memberA, `danisan_${uid()}_x.html`), file(memberA, `alt/danisan_${uid()}_x.pdf`)];
+    const row = (yol, extra = {}) => ({ id: uid(), member_id: memberA, adi: 'itest belge', yol, tip: 'Kan Testi', ...extra });
+    const insert = (token, body) => call(token, 'POST', 'dokumanlar', { body });
+    const rowId = uid();
+    try {
+      assert.equal((await upload(clientA, own)).status, 200);
+      for (const [index, path] of refused.entries()) assert.ok((await upload(clientA, path)).status >= 400, `forbidden upload ${index} was accepted`);
+      assert.ok((await upload(env.publishableKey, file(memberA))).status >= 400, 'anonymous upload was accepted');
+      assert.ok((await upload(clientA, own, { 'x-upsert': 'true' })).status >= 400, 'a client replaced a stored document');
+      assert.equal((await insert(clientA, row(own, { id: rowId }))).status, 201);
+      const badRows = [row(file(memberB), { member_id: memberB }), row(file(memberB)), row(own, { tip: 'Sözleşme' }), row(own, { tip: 'KVKK' }), row(`${memberA}/danisan_1_x/../../${memberB}/a.pdf`)];
+      for (const [index, body] of badRows.entries()) assert.ok((await insert(clientA, body)).status >= 400, `forbidden row ${index} was accepted`);
+      assert.ok((await insert(clientB, row(own))).status >= 400, "another client added to this client's list");
+      await call(clientA, 'DELETE', 'dokumanlar', { query: `?id=eq.${rowId}` });
+      await call(clientA, 'PATCH', 'dokumanlar', { query: `?id=eq.${rowId}`, body: { adi: 'changed' } });
+      await storage(clientA, 'DELETE', 'dokumanlar', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [own] }) });
+      const kept = await call(admin, 'GET', 'dokumanlar', { query: `?select=adi&id=eq.${rowId}` });
+      assert.deepEqual(kept.rows, [{ adi: 'itest belge' }]);
+      const read = async token => (await storage(token, 'GET', `authenticated/dokumanlar/${own}?fresh=${uid()}`)).status;
+      assert.deepEqual([await read(clientA), await read(admin)], [200, 200]);
+      assert.ok(await read(clientB) >= 400, 'another client read the document');
+      assert.ok(await read(env.publishableKey) >= 400, 'an anonymous visitor read the document');
+    } finally {
+      await call(admin, 'DELETE', 'dokumanlar', { query: '?adi=eq.itest%20belge' });
+      await storage(admin, 'DELETE', 'dokumanlar', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [own, ...refused] }) });
+    }
+  });
+
   it('profile photos: a client may only add and delete a profil_*.jpg in their own folder; only they and the trainer can read it', async () => {
     const storage = (token, method, path, options = {}) => fetch(`${env.url}/storage/v1/object/${path}`, {
       method, headers: { apikey: env.publishableKey, Authorization: `Bearer ${token}`, ...options.headers }, body: options.body

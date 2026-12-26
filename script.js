@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.141';
+    const APP_VERSION = '1.3.142';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -1006,9 +1006,16 @@
                 </section>
                 <section class="member-portal-card member-portal-section" data-portal-section="documents">
                     <h2>Belgeler</h2>
+                    <form class="member-document-form" onsubmit="window.uploadMemberDocument(event)">
+                        <label>Belge adı<input type="text" name="adi" maxlength="100" required></label>
+                        <label>Belge türü<select name="tip"><option value="Kan Testi">Kan Testi</option><option value="Diğer">Diğer</option></select></label>
+                        <label>Dosya (PDF, JPG veya PNG, en fazla 10 MB)<input type="file" name="dosya" accept="application/pdf,image/jpeg,image/png" required></label>
+                        <button class="btn-primary" type="submit">Belge Yükle</button>
+                    </form>
                     ${documents.length ? `<ul class="member-portal-list">${documents.map(document => `
                         <li><strong>${escapePortalText(document.adi || 'Belge')}</strong><br>
-                        <span class="member-portal-muted">${escapePortalText(document.tip)}</span></li>
+                        <span class="member-portal-muted">${escapePortalText(document.tip)}</span><br>
+                        <button class="btn-secondary" type="button" onclick="window.viewDocument(${jsAttr(document.yol)})">Aç</button></li>
                     `).join('')}</ul>` : '<p class="member-portal-muted">Henüz belge bulunmuyor.</p>'}
                 </section>
             </div>`;
@@ -5383,6 +5390,42 @@ window.editMeasurement = (id) => {
         } catch (e) { if(win) win.close(); }
     };
 
+    // File names in storage: plain letters only, with a lower-case ending.
+    const storageFileName = (name) => {
+        const trMap = {'ç':'c','Ç':'C','ğ':'g','Ğ':'G','ı':'i','İ':'I','ö':'o','Ö':'O','ş':'s','Ş':'S','ü':'u','Ü':'U'};
+        return name.replace(/[çÇğĞıİöÖşŞüÜ]/g, m => trMap[m]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '')
+            .replace(/\.[^.]*$/, ending => ending.toLowerCase());
+    };
+
+    // A client adds a document to their own list (policies: dokumanlar_*_member_document_insert). Only the trainer can delete it.
+    window.uploadMemberDocument = async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const file = form.elements.dosya.files[0];
+        const ending = storageFileName(file.name).match(/\.(pdf|jpe?g|png)$/)?.[0];
+        if (!ending) { showToast('Yalnızca PDF, JPG veya PNG yükleyebilirsiniz.', 'error'); return; }
+        if (file.size > 10 * 1024 * 1024) { showToast('Dosya 10 MB\'tan büyük olamaz.', 'error'); return; }
+        if (!navigator.onLine) { showToast('Belge yüklemek için internet bağlantısı gereklidir.', 'error'); return; }
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        try {
+            const memberId = memberPortalData.member.id;
+            const base = storageFileName(file.name).slice(0, -ending.length).slice(0, 80) || 'belge';
+            const yol = `${memberId}/danisan_${Date.now()}_${base}${ending}`;
+            const { error: uploadError } = await supabase.storage.from('dokumanlar').upload(yol, file);
+            if (uploadError) throw uploadError;
+            const { data: [saved], error } = await supabase.from('dokumanlar').insert({ member_id: memberId, adi: form.elements.adi.value.trim(), yol, tip: form.elements.tip.value }).select('id');
+            if (error) throw error;
+            showToast('Belge yüklendi.', 'success');
+            // The document is saved and in the trainer's list; a failed message is only recorded.
+            membershipRequest({ islem: 'belge', id: saved.id }).catch(problem => handleError(problem, 'Document message'));
+            await loadMemberPortal();
+        } catch (error) {
+            handleError(error, 'Member document');
+            showToast(`Belge yüklenemedi: ${trMessage(error)}`, 'error');
+        } finally { button.disabled = false; }
+    };
+
     window.uploadDocument = async (e) => {
         e.preventDefault();
         if (!navigator.onLine) {
@@ -5392,9 +5435,7 @@ window.editMeasurement = (id) => {
         const file = document.getElementById('doc-file').files[0];
         const name = document.getElementById('doc-name').value;
         const type = document.getElementById('doc-type').value;
-        const trMap = {'ç':'c','Ç':'C','ğ':'g','Ğ':'G','ı':'i','İ':'I','ö':'o','Ö':'O','ş':'s','Ş':'S','ü':'u','Ü':'U'};
-        const cleanFileName = file.name.replace(/[çÇğĞıİöÖşŞüÜ]/g, m => trMap[m]).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^a-zA-Z0-9._-]/g, '');
-        const filePath = `${state.activeMemberId}/${Date.now()}_${cleanFileName}`;
+        const filePath = `${state.activeMemberId}/${Date.now()}_${storageFileName(file.name)}`;
         try {
             const { error: uploadError } = await supabase.storage.from('dokumanlar').upload(filePath, file);
             if (uploadError) throw uploadError;

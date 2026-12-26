@@ -7,11 +7,15 @@ const { pathToFileURL } = require('url');
 const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', CRON_SECRET: 'cron', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', FORWARD_TO: 'owner@example.com', UNSUBSCRIBE_SECRET: 'links' };
 let handler, mails, queries, optouts, failFor;
 const rows = {
-  uyeler: [{ id: 1, ad_soyad: 'Ayşe <b>', email: 'a@example.com' }, { id: 2, ad_soyad: 'Can', email: 'c@example.com' }, { id: 3, ad_soyad: 'Ece', email: 'e@example.com' }],
-  workout_sessions: { 1: [{ started_at: '2026-12-22T22:30:00Z' }, { started_at: '2026-12-23T08:00:00Z' }] }, // both are 23 December in Türkiye
+  uyeler: [{ id: 1, ad_soyad: '<b>Ayşe Yılmaz', email: 'a@example.com' }, { id: 2, ad_soyad: 'Can', email: 'c@example.com' }, { id: 3, ad_soyad: 'Ece', email: 'e@example.com' }],
+  workout_sessions: { 1: [{ started_at: '2026-12-22T22:30:00Z', workout_session_steps: [{ id: 1 }, { id: 2 }] }, { started_at: '2026-12-23T08:00:00Z', workout_session_steps: [{ id: 3 }] },
+    { started_at: '2026-12-15T08:00:00Z', workout_session_steps: [{ id: 4 }] }, { started_at: '2026-12-01T08:00:00Z', workout_session_steps: [] }] }, // both are 23 December in Türkiye
   workout_completions: { 1: [{ completion_date: '2026-12-23' }, { completion_date: '2026-12-25' }] },
-  schedule_attendance: { 1: [{ id: 1 }] },
-  weekly_program_schedule: { 1: [{ day_of_week: 2, start_time: '06:30:00', branch: 'Fitness' }] }
+  schedule_attendance: { 1: [{ schedule_id: 7, occurrence_date: '2026-12-22', status: 'attending' }, { schedule_id: 8, occurrence_date: '2026-12-27', status: 'declined' }] },
+  weekly_program_schedule: { 1: [{ id: 7, day_of_week: 2, start_time: '06:30:00', branch: 'Fitness', created_at: '2026-12-01T09:00:00Z' },
+    { id: 8, day_of_week: 7, start_time: '10:00:00', branch: 'Yoga', created_at: '2026-12-01T09:00:00Z' },
+    { id: 9, day_of_week: 3, start_time: '09:00:00', branch: 'Karate', created_at: '2026-12-01T09:00:00Z' },
+    { id: 10, day_of_week: 1, start_time: '09:00:00', branch: 'Yeni', created_at: '2026-12-24T09:00:00Z' }] } // added after last Monday: not a missed session
 };
 
 test.before(async () => {
@@ -45,12 +49,18 @@ test('each client gets last week and this week, and training days are counted on
   assert.deepEqual(await (await run()).json(), { sent: 3, failed: 0 });
   const [first, second] = mails;
   assert.equal(first.to, 'a@example.com');
-  assert.match(first.text, /2 gün antrenman yaptınız\.\n1 seansa katılacağınızı bildirdiniz\./);
+  assert.equal(first.subject, 'Geçen haftanız: 21 Aralık – 27 Aralık');
+  assert.match(first.text, /^Merhaba <b>Ayşe,\n/);
+  assert.match(first.text, /2 gün antrenman yaptınız\. Önceki haftaya göre 1 gün fazla\.\n3 set kaydettiniz\.\nSon 4 haftadaki antrenman günleriniz: 1, 0, 1, 2\n/);
+  assert.match(first.text, /Planlanan seans: 3\nKatılacağınızı bildirdiğiniz: 1\nKatılamayacağınızı bildirdiğiniz: 1\nYanıt vermediğiniz: 1\n/);
+  assert.match(first.text, /Beslenme düzeninizi bu hafta da koruyun/);
   assert.match(first.text, /Salı 06:30 · Fitness/);
-  assert.match(first.html, /Ayşe &#60;b&#62;/);
+  assert.match(first.html, /&#60;b&#62;Ayşe,/);
+  assert.doesNotMatch(first.html, /<b>Ayşe/);
   assert.equal(first.key, 'weekly-1-2026-12-28');
-  assert.match(second.text, /Kayıtlı antrenmanınız yok\.[\s\S]*Planlanmış seansınız yok\./);
-  assert.ok(queries.some(url => url.includes('completion_date=gte.2026-12-21&completion_date=lt.2026-12-28')));
+  assert.match(second.text, /Kayıtlı antrenmanınız yok\.[\s\S]*Planlanmış seansınız yoktu\.[\s\S]*Planlanmış seansınız yok\./);
+  assert.ok(mails.every(mail => [...(mail.html + mail.text).matchAll(/https?:\/\/[^/"\s]+/g)].every(([host]) => host === 'https://www.zensinop.live')), 'links lead to the sender domain only');
+  assert.ok(queries.some(url => url.includes('completion_date=gte.2026-11-30&completion_date=lt.2026-12-28')));
 });
 
 test('no health data is requested or sent', async () => {
@@ -86,7 +96,7 @@ test('a test run mails one example to the trainer only, without anyone\'s unsubs
   const testRun = authorization => handler(new Request('https://fn.example/?test=1', { method: 'POST', headers: { authorization } }));
   assert.equal((await testRun('Bearer wrong')).status, 401);
   assert.deepEqual(await (await testRun('Bearer cron')).json(), { sent: 1, failed: 0 });
-  assert.deepEqual(mails.map(mail => [mail.to, mail.subject, mail.headers, mail.key]), [['owner@example.com', '[TEST] Zen Wellness Club haftalık özetiniz', undefined, undefined]]);
+  assert.deepEqual(mails.map(mail => [mail.to, mail.subject, mail.headers, mail.key]), [['owner@example.com', '[TEST] Geçen haftanız: 21 Aralık – 27 Aralık', undefined, undefined]]);
   assert.doesNotMatch(mails[0].text + mails[0].html, /[?&]t=/);
   mails = [];
   failFor = 'owner@example.com';

@@ -62,3 +62,10 @@ test('website: the unsubscribe page asks first, then confirms; a broken link say
   await page.goto('/website/abonelik');
   await expect(page.locator('#message')).toContainText('Bu bağlantı eksik');
 });
+
+test('website: the link in the weekly e-mail forwards to the app', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one browser is enough');
+  await page.route('https://burakozcsnu.github.io/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>app</h1>' }));
+  await page.goto('/website/uygulama').catch(() => {}); // the forward may interrupt the load
+  await expect(page).toHaveURL('https://burakozcsnu.github.io/zen-wellness/');
+});

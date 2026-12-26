@@ -6,6 +6,7 @@ const { registerHooks } = require('module');
 const { pathToFileURL } = require('url');
 
 const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', FORWARD_TO: 'trainer@example.com', VAPID_SUBJECT: 'mailto:x@example.com', VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 's' };
+let documents = [];
 let handler, rows, mails, invites, links, users, profiles, resets, pushes, devices, inviteReply, mailStatus;
 
 test.before(async () => {
@@ -18,7 +19,7 @@ test.before(async () => {
     if (url.includes('/auth/v1/user')) {
       const role = { 'Bearer trainer': 'admin', 'Bearer client': 'user' }[options.headers.Authorization];
       // A client can edit user_metadata, so a role there must not count.
-      return role ? Response.json({ app_metadata: { role }, user_metadata: { role: 'admin' } }) : new Response('{}', { status: 401 });
+      return role ? Response.json({ id: 'user-1', app_metadata: { role }, user_metadata: { role: 'admin' } }) : new Response('{}', { status: 401 });
     }
     if (url.includes('/auth/v1/recover')) { resets.push(body); return Response.json({}); }
     if (url.includes('/auth/v1/admin/users')) {
@@ -29,6 +30,8 @@ test.before(async () => {
       if (options.method === 'DELETE') users = users.filter(item => item !== user);
       return Response.json(user);
     }
+    if (url.includes('/rest/v1/uyeler?select=id,ad_soyad')) return Response.json([{ id: 5, ad_soyad: 'Ayşe Aday' }]);
+    if (url.includes('/rest/v1/dokumanlar')) return Response.json(documents.filter(row => url.includes('member_id=eq.5&') && url.endsWith(`id=eq.${row.id}`)));
     if (url.includes('/rest/v1/uyeler')) return Response.json(profiles.filter(id => url.endsWith(id)).map(id => ({ id })));
     if (url.includes('/auth/v1/invite') && users.some(user => user.email === body.email)) return Response.json({ error_code: 'email_exists' }, { status: 422 });
     if (url.includes('/auth/v1/invite')) { invites.push({ ...body, url }); return Response.json(...inviteReply); }
@@ -184,4 +187,18 @@ test('deleting a login: only the trainer, only a client, only once the profile i
   assert.equal(users.length, 0);
   assert.deepEqual(rows.map(row => row.id), [2, 3]); // a new application stays
   assert.equal(await remove('Bearer trainer'), 200); // already gone
+});
+
+test('a client document: the trainer hears who, not what; old, unknown and anonymous ones are refused', async () => {
+  devices = [{ endpoint: 'phone' }];
+  documents = [{ id: 1, yol: `5/danisan_${Date.now()}_kan.pdf` }, { id: 2, yol: `5/danisan_${Date.now() - 3600000}_kan.pdf` }, { id: 3, yol: `5/${Date.now()}_rapor.pdf` }];
+  const announce = (id, authorization = 'Bearer client') => send({ islem: 'belge', id }, authorization).then(reply => reply.status);
+  assert.equal(await announce(1), 200);
+  assert.match(mails[0].text, /^Ayşe Aday yeni bir belge yükledi\./);
+  assert.ok(!/kan/i.test(JSON.stringify([mails, pushes])));
+  assert.ok(!JSON.stringify(pushes).includes('Ayşe'));
+  assert.equal(await announce(1, 'Bearer wrong'), 403);
+  assert.equal((await send({ islem: 'belge', id: 1 })).status, 403);
+  for (const id of [2, 3, 99, '1', undefined]) assert.equal(await announce(id), 404);
+  assert.equal(mails.length, 1);
 });

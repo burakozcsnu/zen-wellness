@@ -33,7 +33,7 @@ Deploy: `npx supabase@2.122.1 functions deploy membership --project-ref mdcvljbb
 
 ## Weekly summary
 
-`weekly-summary` mails every client who finished the questionnaire: training days and attendance of last week, sessions of this week. No weight, measurement or health data. It needs the table `weekly_email_optouts`, the page `website/abonelik.html` online, and the `RESEND_API_KEY` and `FORWARD_FROM` secrets described in the receiving setup (branch `feature/inbound-mail`).
+`weekly-summary` mails every client who finished the questionnaire: training days compared with the week before and over four weeks, sets logged, planned sessions and the client's answers, sessions of this week, and a general nutrition reminder. No weight, measurement, nutrition plan or health data. It is a plain letter whose links stay on www.zensinop.live (`website/uygulama.html` forwards to the app; publish it with the website first): banners, big buttons and links to other domains push mail to Promotions or junk. It needs the table `weekly_email_optouts`, the page `website/abonelik.html` online, and the `RESEND_API_KEY` and `FORWARD_FROM` secrets described in the receiving setup (branch `feature/inbound-mail`).
 
 1. Set the secret `UNSUBSCRIBE_SECRET` (long and random; changing it breaks the links in old mails).
 2. `npx supabase@2.122.1 functions deploy weekly-summary --project-ref mdcvljbbnoxqsfwcjvqz --use-api --no-verify-jwt`
