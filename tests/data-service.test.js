@@ -426,3 +426,13 @@ test('a connection error stops the flush: later changes are not sent and the ord
   assert.equal(world.calls.length, 1, 'the newer change must not overtake the older one');
   assert.deepEqual(world.queue().map(i => i.queueId), ['older', 'newer']);
 });
+
+test('a message to a client waits and is sent, but is not counted as a change of the user', async () => {
+  const world = setup();
+  await world.tick();
+  world.setOnline(false);
+  await world.service.mutate('antrenmanlar', 'insert', { id: 1 });
+  await world.service.mutate('schedule_notifications', 'insert', { id: 2 });
+  assert.deepEqual(world.events.filter(e => e.type === 'trainerpro-sync-queue').map(e => e.detail.pending), [1, 1]);
+  assert.equal(JSON.parse(world.context.localStorage.getItem('trainerpro_sync_queue')).length, 2);
+});

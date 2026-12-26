@@ -40,4 +40,6 @@ Deploy: `npx supabase@2.122.1 functions deploy membership --project-ref mdcvljbb
 3. Send yourself an example first: POST `…/functions/v1/weekly-summary?test=1` with the cron secret as Bearer value. One mail with the subject `[TEST] …` goes to `FORWARD_TO`; no client is mailed.
 4. Schedule it with pg_cron for Monday 05:00 UTC (08:00 in Türkiye), as a POST with the same Bearer value as `send-schedule-reminders`.
 
-To stop it, unschedule the job.
+Each mailed client also gets a notification in the app (and as a push) that the mail is there, through `schedule_notifications`.
+
+To stop it, unschedule the job (`weekly-summary`).

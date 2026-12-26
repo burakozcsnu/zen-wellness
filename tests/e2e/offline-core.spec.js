@@ -7,6 +7,7 @@ const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
 const today = () => new Date().toLocaleDateString('en-CA');
+// Everything still to be sent, including the messages to clients that the status does not count.
 const queueLength = page => page.evaluate(() => JSON.parse(localStorage.getItem('trainerpro_sync_queue') || '[]').length);
 // Honest simulation of "the token ran out while offline": the saved session's expires_at is moved into the past, so
 // getSession() tries a refresh, which cannot work without a connection (the page cannot be reloaded offline yet).
@@ -67,7 +68,7 @@ test.describe('offline core (trainer)', () => {
     await expect(workouts(page, title)).toBeVisible({ timeout: 10000 });
     await expect(page.locator('#toast-region')).toContainText('Bağlantı yok. Değişiklik cihazda bekliyor; bağlantı gelince gönderilecek.');
     await expect(page.locator('#sync-status')).toContainText('1 değişiklik gönderilmeyi bekliyor');
-    expect(await queueLength(page)).toBe(1);
+    expect(await queueLength(page)).toBe(2); // the workout and the message to the client
 
     await refreshPath(page);
     await page.waitForTimeout(1500); // the refresh runs 300 ms after the event
@@ -93,7 +94,7 @@ test.describe('offline core (trainer)', () => {
 
     await expect(workouts(page, title)).toBeVisible({ timeout: 10000 });
     await expect(page.locator('#modal-workout')).toBeHidden({ timeout: 10000 });
-    expect(await queuedOwners(page)).toEqual([userId]);
+    expect(await queuedOwners(page)).toEqual([userId, userId]);
     await expect(page.locator('#sync-pending-button')).toHaveText('1');
 
     await context.setOffline(false); // the refresh of the token is allowed now
@@ -189,7 +190,7 @@ test.describe('offline core (trainer)', () => {
     await page.locator('#modal-workout button[type="submit"]').click();
 
     await expect(page.locator('#modal-workout')).toBeHidden({ timeout: 20000 });
-    expect(await queueLength(page)).toBe(1);
+    expect(await queueLength(page)).toBe(1); // only the workout hangs; the message to the client got through
     await expect(workouts(page, title)).toBeVisible();
     expect(await dbWorkouts(title)).toHaveLength(0);
 

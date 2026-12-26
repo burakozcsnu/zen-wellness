@@ -5,7 +5,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', CRON_SECRET: 'cron', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', FORWARD_TO: 'owner@example.com', UNSUBSCRIBE_SECRET: 'links' };
-let handler, mails, queries, optouts, failFor;
+let handler, mails, queries, optouts, reminders, failFor, failReminders;
 const rows = {
   uyeler: [{ id: 1, ad_soyad: '<b>Ayşe Yılmaz', email: 'a@example.com' }, { id: 2, ad_soyad: 'Can', email: 'c@example.com' }, { id: 3, ad_soyad: 'Ece', email: 'e@example.com' }],
   workout_sessions: { 1: [{ started_at: '2026-12-22T22:30:00Z', workout_session_steps: [{ id: 1 }, { id: 2 }] }, { started_at: '2026-12-23T08:00:00Z', workout_session_steps: [{ id: 3 }] },
@@ -29,6 +29,11 @@ test.before(async () => {
     }
     const table = url.match(/rest\/v1\/(\w+)/)[1];
     queries.push(url);
+    if (table === 'schedule_notifications') {
+      if (failReminders) return new Response('{}', { status: 500 });
+      reminders.push(JSON.parse(options.body));
+      return new Response(null, { status: 201 });
+    }
     if (table === 'weekly_email_optouts') {
       if (options.method === 'POST') { optouts.push(JSON.parse(options.body)); return new Response(null, { status: 201 }); }
       return Response.json(optouts);
@@ -38,7 +43,7 @@ test.before(async () => {
   await import(pathToFileURL(path.join(__dirname, '..', 'supabase', 'functions', 'weekly-summary', 'index.ts')));
 });
 test.beforeEach(t => {
-  mails = []; queries = []; optouts = []; failFor = null;
+  mails = []; queries = []; optouts = []; reminders = []; failFor = null; failReminders = false;
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-28T05:00:00Z') }); // Monday 08:00 in Türkiye
 });
 
@@ -98,12 +103,22 @@ test('a test run mails one example to the trainer only, without anyone\'s unsubs
   assert.deepEqual(await (await testRun('Bearer cron')).json(), { sent: 1, failed: 0 });
   assert.deepEqual(mails.map(mail => [mail.to, mail.subject, mail.headers, mail.key]), [['owner@example.com', '[TEST] Geçen haftanız: 21 Aralık – 27 Aralık', undefined, undefined]]);
   assert.doesNotMatch(mails[0].text + mails[0].html, /[?&]t=/);
+  assert.equal(reminders.length, 0); // an example to the trainer reminds no client
   mails = [];
   failFor = 'owner@example.com';
   assert.deepEqual(await (await testRun('Bearer cron')).json(), { sent: 0, failed: 1 }); // a failure does not try the next client
 });
 
-test('one failed mail does not stop the others', async () => {
+test('one failed mail does not stop the others; only mailed clients are reminded, with the same id all week', async () => {
   failFor = 'c@example.com';
   assert.deepEqual(await (await run()).json(), { sent: 2, failed: 1 });
+  assert.deepEqual(reminders.map(row => [row.member_id, row.title]), [[1, 'Haftalık özet'], [3, 'Haftalık özet']]);
+  assert.match(reminders[0].message, /Tanıtımlar veya Gereksiz/);
+  const ids = reminders.map(row => row.id);
+  assert.equal(new Set(ids).size, 2);
+  reminders = [];
+  await run();
+  assert.deepEqual(reminders.map(row => row.id), ids);
+  failReminders = true;
+  assert.deepEqual(await (await run()).json(), { sent: 2, failed: 1 }); // the mail went out all the same
 });

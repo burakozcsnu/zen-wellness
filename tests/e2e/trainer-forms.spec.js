@@ -76,6 +76,7 @@ test.describe('trainer forms and deletes', () => {
     await expect.poll(async () => (await rest(admin, 'GET', `uyeler?select=ad_soyad,boy&id=eq.${memberId}`))[0].boy, { timeout: 15000 }).toBe(190);
     expect((await rest(admin, 'GET', `uyeler?select=ad_soyad&id=eq.${memberId}`))[0].ad_soyad).toBe(`${name} (düzenlendi)`);
     await expect(page.locator('#prof-name')).toContainText('(düzenlendi)');
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Profil: Profil bilgileriniz güncellendi.');
   });
 
   test('delete a measurement', async ({ page }) => {
@@ -85,6 +86,7 @@ test.describe('trainer forms and deletes', () => {
     await page.locator('#btn-tab-measurements').click();
     await page.locator('#tab-measurements .btn-delete').first().click();
     await expect.poll(async () => (await rest(admin, 'GET', `olcumler?select=id&id=eq.${measurementId}`)).length, { timeout: 15000 }).toBe(0);
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Ölçüm: Bir ölçümünüz kaldırıldı.');
   });
 
   test('delete a document: the row and the stored file both go', async ({ page }) => {
@@ -99,6 +101,7 @@ test.describe('trainer forms and deletes', () => {
     await page.locator('#tab-documents .btn-delete').first().click();
     await expect.poll(async () => (await rest(admin, 'GET', `dokumanlar?select=id&member_id=eq.${memberId}`)).length, { timeout: 15000 }).toBe(0);
     await expect.poll(() => fileExists(admin, 'dokumanlar', documentPath), { timeout: 15000 }).toBe(false);
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Belge: Bir belgeniz kaldırıldı.');
   });
 
   test('delete a client completely, after typing their name', async ({ page }) => {

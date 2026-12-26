@@ -48,6 +48,7 @@ test.describe('trainer writes data through the UI', () => {
     await expect.poll(async () => (await rest(admin, 'GET', `olcumler?select=weight,fat,tarih&member_id=eq.${memberId}`)).length, { timeout: 15000 }).toBe(1);
     const [row] = await rest(admin, 'GET', `olcumler?select=weight,fat,tarih&member_id=eq.${memberId}`);
     expect(row).toMatchObject({ weight: 82.4, fat: 18.5, tarih: new Date().toLocaleDateString('en-CA') });
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Ölçüm: Yeni ölçümünüz eklendi.');
   });
 
   test('upload a document and find it in the archive', async ({ page }) => {
@@ -69,5 +70,6 @@ test.describe('trainer writes data through the UI', () => {
     expect(doc.yol.startsWith(`${memberId}/`)).toBe(true);
     expect(await fileExists(admin, 'dokumanlar', doc.yol)).toBe(true);
     await expect(page.locator('#tab-documents')).toContainText('E2E Kan Testi');
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Belge: Yeni belgeniz eklendi.');
   });
 });

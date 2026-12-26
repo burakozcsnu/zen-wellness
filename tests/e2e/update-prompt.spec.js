@@ -120,7 +120,7 @@ test.describe('new version prompt', () => {
       const reloaded = page.waitForEvent('load', { timeout: 20000 });
       await page.locator('#update-bar').getByRole('button', { name: 'Yenile' }).click();
       await reloaded;
-      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trainerpro_sync_queue') || '[]').length)).toBe(1);
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('trainerpro_sync_queue') || '[]').length)).toBe(2); // the workout and the message to the client
       // The saved login reopens the panel on load, offline too.
       await expect(page.locator('#sync-pending-button')).toHaveText('1', { timeout: 20000 });
     } finally {

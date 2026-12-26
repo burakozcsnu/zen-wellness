@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.144';
+    const APP_VERSION = '1.3.145';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -197,11 +197,11 @@
         const errorElement = document.getElementById('auth-error');
         if (errorElement) errorElement.textContent = message;
     };
+    const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const isInstalled = () => navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
     let installPrompt = null; // Android browsers hand over their own install window; iPhone has none
     // Explains how to add the app to the home screen: once after login, and always when the website's download button sent the visitor (?kur).
     function showInstallHint(fromWebsite = false) {
-        const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
         if (isInstalled() || (!isIos && !installPrompt && !fromWebsite)) return;
         try { if (!fromWebsite && localStorage.getItem('ios_hint_dismissed')) return; } catch { /* storage blocked: show the hint every time */ }
         document.getElementById('ios-hint')?.remove();
@@ -261,18 +261,21 @@
         if (!fromWebsite) showInstallHint();
         loadMemberPortal();
     };
-    const createScheduleNotification = async ({ memberId, scheduleId = null, action, message }) => {
+    const createScheduleNotification = async ({ memberId, scheduleId = null, action, title, message }) => {
         const { error } = await dataService.mutate('schedule_notifications', 'insert', {
             id: window.TrainerProDataService.newId(),
             member_id: memberId,
             schedule_id: scheduleId,
             action,
+            title,
             message
         });
         if (error) {
             handleError(error, 'Schedule notification');
         }
     };
+    // Tells the client that something on their card changed. Shown on a locked phone: never put values, results or document names in it.
+    const notifyMember = (memberId, title, message) => createScheduleNotification({ memberId, action: 'updated', title, message });
     const exitAdminPortal = () => {
         showStartScreen();
         state.navHistory = ['members-view'];
@@ -920,7 +923,7 @@
                 <p class="member-portal-muted">Bu cihazdaki seans hatırlatmaları ve gönderim geçmişi.</p>
                 ${sortedNotifications.length ? `<ul class="member-portal-list member-notification-history">${sortedNotifications.slice(0, 20).map(notification => `
                     <li>
-                        <strong>${escapePortalText(notification.action === 'deleted' ? 'Seans kaldırıldı' : notification.action === 'created' ? 'Yeni seans eklendi' : 'Seans güncellendi')}</strong>
+                        <strong>${escapePortalText(notification.title || (notification.action === 'deleted' ? 'Seans kaldırıldı' : notification.action === 'created' ? 'Yeni seans eklendi' : 'Seans güncellendi'))}</strong>
                         <span>${escapePortalText(notification.message)} · ${escapePortalText(new Date(notification.created_at).toLocaleString('tr-TR'))}</span>
                     </li>
                 `).join('')}</ul>` : ''}
@@ -1612,7 +1615,7 @@
                 loadAll('weekly_program_schedule', { member_id: member.id }),
                 supabase.from('push_subscriptions').select('id,endpoint').eq('member_id', member.id),
                 supabase.from('push_reminder_deliveries').select('id,subscription_id,schedule_id,reminder_type,delivered_at').order('delivered_at', { ascending: false }).limit(50),
-                supabase.from('schedule_notifications').select('id,schedule_id,action,message,created_at,read_at').eq('member_id', member.id).order('created_at', { ascending: false }).limit(50),
+                supabase.from('schedule_notifications').select('id,schedule_id,action,title,message,created_at,read_at').eq('member_id', member.id).order('created_at', { ascending: false }).limit(50),
                 loadAll('schedule_attendance', { member_id: member.id }),
                 loadAll('workout_completions', { member_id: member.id }),
                 loadAll('health_metrics', { member_id: member.id }),
@@ -1783,7 +1786,7 @@
     const SYNC_TABLES = { uyeler: 'Danışan', olcumler: 'Ölçüm', antrenmanlar: 'Antrenman', beslenme_planlari: 'Beslenme planı', weekly_program_schedule: 'Haftalık program', master_egzersizler: 'Egzersiz', master_besinler: 'Besin', programlar: 'Program', workout_completions: 'Egzersiz işareti', schedule_attendance: 'Katılım', push_subscriptions: 'Bildirim aboneliği', schedule_notifications: 'Bildirim', workout_sessions: 'Antrenman oturumu', workout_session_steps: 'Set', dokumanlar: 'Belge' };
     const SYNC_OPERATIONS = { upsert: 'Kayıt', insert: 'Kayıt', update: 'Güncelleme', delete: 'Silme' };
     const renderSyncPending = () => {
-        const pending = currentUserId ? dataService.getPending(currentUserId) : [];
+        const pending = currentUserId ? dataService.getPending(currentUserId).filter(item => item.table !== 'schedule_notifications') : []; // counted like getPendingCount
         const failed = currentUserId ? dataService.getFailed(currentUserId) : [];
         const button = document.getElementById('sync-pending-button');
         const total = pending.length + failed.length;
@@ -2063,8 +2066,23 @@
         if (toggle) toggle.setAttribute('aria-expanded', String(shouldOpen));
     };
 
+    // Closes what is on top (window, session screen, client tab, trainer page); false when there is nothing to close.
+    const closeTopLayer = () => {
+        const modal = [...document.querySelectorAll('.modal')].find(m => m.style.display === 'block' && m.id !== 'modal-auth');
+        if (modal) { window.closeModal(modal.id); return true; }
+        if (sessionEl('member-session') && !sessionEl('member-session').hidden) { window.closeMemberSession(); return true; }
+        if (document.body.classList.contains('member-portal-active')) {
+            if (activeMemberPortalTab === 'overview') return false;
+            window.selectMemberPortalTab(portalTabTrail.pop() || 'overview', true);
+            return true;
+        }
+        if (document.body.classList.contains('portal-entered') && state.navHistory.length > 1) { window.goBack(); return true; }
+        return false;
+    };
+
     // Phone menu: swipe right opens it, swipe left closes it. Ignored over inputs, open forms and sideways-scrolling
-    // areas (like the profile tabs), and from the very left edge, where iPhone Safari uses the swipe for "back".
+    // areas (like the profile tabs). A swipe from the very left edge is the phone's own "back". On an iPhone that slides in an empty
+    // window, so the app takes the edge swipe over: it closes the top layer, and with nothing to close it opens the menu.
     (() => {
         let start = null;
         const blocked = el => {
@@ -2076,8 +2094,10 @@
         };
         document.addEventListener('touchstart', event => {
             const touch = event.touches[0];
-            start = event.touches.length === 1 && !blocked(event.target) ? { x: touch.clientX, y: touch.clientY, time: Date.now() } : null;
-        }, { passive: true });
+            const edge = isIos && Boolean(currentUserId) && touch.clientX <= 24 && !event.target.closest('button, a, input, select, textarea, label');
+            if (edge && event.touches.length === 1 && event.cancelable) event.preventDefault();
+            start = event.touches.length === 1 && (edge || !blocked(event.target)) ? { x: touch.clientX, y: touch.clientY, time: Date.now(), edge } : null;
+        }, { passive: !isIos });
         document.addEventListener('touchend', event => {
             if (!start) return;
             const touch = event.changedTouches[0];
@@ -2086,11 +2106,12 @@
             const dx = touch.clientX - from.x;
             const dy = touch.clientY - from.y;
             if (Date.now() - from.time > 700 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+            if (from.edge && dx > 0 && closeTopLayer()) return;
             const toggle = document.querySelector('.mobile-logo');
             if (!toggle || toggle.offsetParent === null) return; // no drawer on desktop or in the client portal
             if ([...document.querySelectorAll('.modal')].some(modal => modal.style.display === 'block')) return;
             const isOpen = document.querySelector('.sidebar')?.classList.contains('mobile-open');
-            if (dx > 0 && !isOpen && from.x > 24) window.toggleMobileMenu(true);
+            if (dx > 0 && !isOpen && (from.edge || from.x > 24)) window.toggleMobileMenu(true);
             if (dx < 0 && isOpen) window.toggleMobileMenu(false);
         }, { passive: true });
     })();
@@ -2105,26 +2126,24 @@
     };
 
     // Back button: one history entry stays armed above the app's first one. A back press lands on the first entry, closes
-    // the top layer and arms the entry again; with no layer left it goes back once more, which leaves the app.
+    // the top layer and arms the entry again. With no layer left, someone who is logged in stays: leaving shows an empty window on an iPhone.
+    // Elsewhere a second back press soon after the first one leaves, as Android users expect.
     // Layers are read from the screen itself, so closing one with its own button leaves nothing stale behind.
     (() => {
         const arm = () => history.pushState({ zenBackGuard: true }, '');
-        const closeTopLayer = () => {
-            const modal = [...document.querySelectorAll('.modal')].find(m => m.style.display === 'block' && m.id !== 'modal-auth');
-            if (modal) { window.closeModal(modal.id); return true; }
-            if (sessionEl('member-session') && !sessionEl('member-session').hidden) { window.closeMemberSession(); return true; }
-            if (document.body.classList.contains('member-portal-active')) {
-                if (activeMemberPortalTab === 'overview') return false;
-                window.selectMemberPortalTab(portalTabTrail.pop() || 'overview', true);
-                return true;
-            }
-            if (document.body.classList.contains('portal-entered') && state.navHistory.length > 1) { window.goBack(); return true; }
-            return false;
-        };
         const start = () => {
             if (!history.state?.zenBackGuard) arm();
+            let lastBack = 0;
+            const stay = () => {
+                if (!currentUserId) return false;
+                if (isIos) return true;
+                if (Date.now() - lastBack < 2500) return false;
+                lastBack = Date.now();
+                showToast('Çıkmak için tekrar geri gidin.', 'info');
+                return true;
+            };
             window.addEventListener('popstate', () => {
-                if (closeTopLayer()) arm();
+                if (closeTopLayer() || stay()) arm();
                 else history.back();
             });
         };
@@ -2982,6 +3001,7 @@
         const dietResult = await dataService.mutate('beslenme_planlari', 'upsert', d);
         if (dietResult.error) throw dietResult.error;
         window.pushToUndoLog('INSERT', 'beslenme_planlari', null, d, `Beslenme Planı: ${d.plan_adi}`);
+        await notifyMember(d.member_id, 'Beslenme planı', 'Yeni beslenme planınız eklendi.');
         await sync();
         window.closeModal('modal-diet');
         showToast("Beslenme planı başarıyla kaydedildi!", 'info');
@@ -3082,6 +3102,7 @@
             const result = await dataService.mutate('beslenme_planlari', 'delete', null, { id });
             if (result.error) throw result.error;
             window.pushToUndoLog('DELETE', 'beslenme_planlari', oldData, null, `Plan Silindi: ${oldData.plan_adi}`);
+            await notifyMember(oldData.member_id, 'Beslenme planı', 'Bir beslenme planınız kaldırıldı.');
             await sync();
         }
     };
@@ -3936,6 +3957,8 @@
             return;
         }
         window.pushToUndoLog(existingId ? 'UPDATE' : 'INSERT', 'uyeler', oldData, m, `Üye: ${m.ad_soyad}`);
+        const shown = ['ad_soyad', 'brans', 'trainer_id', 'boy', 'cinsiyet', 'kayit_tarihi'];
+        if (oldData && shown.some(key => String(oldData[key] ?? '') !== String(m[key] ?? ''))) await notifyMember(m.id, 'Profil', 'Profil bilgileriniz güncellendi.');
         await sync();
         window.closeModal('modal-member');
     };
@@ -4109,6 +4132,7 @@
         if (measurementResult.error) throw measurementResult.error;
         const oldData = existingId || datedMeasurement ? state.measurements.find(x => x.id == (existingId || datedMeasurement.id)) : null;
         window.pushToUndoLog(oldData ? 'UPDATE' : 'INSERT', 'olcumler', oldData, m, `Kardiyo Testi: ${m.tarih}`);
+        await notifyMember(m.member_id, 'Ölçüm', oldData ? 'Bir ölçümünüz güncellendi.' : 'Yeni ölçümünüz eklendi.');
         await sync();
         e.target.reset();
         window.closeModal('modal-cardio');
@@ -4303,6 +4327,7 @@ window.editMeasurement = (id) => {
         if (measurementResult.error) throw measurementResult.error;
         const oldData = existingId ? state.measurements.find(x => x.id == existingId) : null;
         window.pushToUndoLog(existingId ? 'UPDATE' : 'INSERT', 'olcumler', oldData, m, `Ölçüm: ${m.tarih}`);
+        await notifyMember(m.member_id, 'Ölçüm', oldData ? 'Bir ölçümünüz güncellendi.' : 'Yeni ölçümünüz eklendi.');
         state.measurementRequired = false;
         await sync();
         e.target.reset();
@@ -4589,6 +4614,7 @@ window.editMeasurement = (id) => {
         const workoutResult = await dataService.mutate('antrenmanlar', 'upsert', w);
         if (workoutResult.error) throw workoutResult.error;
         window.pushToUndoLog('INSERT', 'antrenmanlar', null, w, `Antrenman Kaydedildi: ${w.sablon}`);
+        await notifyMember(w.member_id, 'Antrenman', 'Yeni antrenmanınız eklendi.');
         await sync();
         window.closeModal('modal-workout');
         if (!workoutResult.queued) showToast("Antrenman kaydedildi!", 'info');
@@ -5333,8 +5359,8 @@ window.editMeasurement = (id) => {
 };
 
     // --- DELETES ---
-    window.deleteWorkout = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.workouts.find(w => w.id == id); const result = await dataService.mutate('antrenmanlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'antrenmanlar', oldData, null, `Antrenman Silindi: ${oldData.sablon}`); await sync(); } };
-    window.deleteMeasurement = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.measurements.find(m => m.id == id); const result = await dataService.mutate('olcumler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'olcumler', oldData, null, `Ölçüm Silindi`); await sync(); } };
+    window.deleteWorkout = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.workouts.find(w => w.id == id); const result = await dataService.mutate('antrenmanlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'antrenmanlar', oldData, null, `Antrenman Silindi: ${oldData.sablon}`); await notifyMember(oldData.member_id, 'Antrenman', 'Bir antrenmanınız kaldırıldı.'); await sync(); } };
+    window.deleteMeasurement = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.measurements.find(m => m.id == id); const result = await dataService.mutate('olcumler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'olcumler', oldData, null, `Ölçüm Silindi`); await notifyMember(oldData.member_id, 'Ölçüm', 'Bir ölçümünüz kaldırıldı.'); await sync(); } };
     window.deleteExercise = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.exercises.find(e => e.id == id); const result = await dataService.mutate('master_egzersizler', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'master_egzersizler', oldData, null, `Egzersiz Silindi: ${oldData.ad}`); await sync(); } };
     window.deleteProgram = async (id) => { if (confirm("Silinsin mi?")) { const oldData = state.programs.find(p => p.id == id); const result = await dataService.mutate('programlar', 'delete', null, { id }); if (result.error) throw result.error; window.pushToUndoLog('DELETE', 'programlar', oldData, null, `Şablon Silindi: ${oldData.program_adi}`); await sync(); } };
     // Deleting a client is permanent and complete (KVKK): the database removes all linked rows
@@ -5474,6 +5500,7 @@ window.editMeasurement = (id) => {
             const { data, error: dbError } = await supabase.from('dokumanlar').insert(newData).select();
             if (dbError) throw dbError;
             window.pushToUndoLog('INSERT', 'dokumanlar', null, data[0], `Döküman Yüklendi: ${name}`);
+            await notifyMember(newData.member_id, 'Belge', 'Yeni belgeniz eklendi.');
             await sync();
             showToast("Döküman yüklendi!", 'info');
             e.target.reset();
@@ -5495,6 +5522,7 @@ window.editMeasurement = (id) => {
             return;
         }
         if (oldData) window.pushToUndoLog('DELETE', 'dokumanlar', oldData, null, `Döküman Silindi: ${oldData.adi}`);
+        if (oldData) await notifyMember(oldData.member_id, 'Belge', 'Bir belgeniz kaldırıldı.');
         try {
             const { error } = await supabase.storage.from('dokumanlar').remove([encodedPath]);
             if (error) throw error;

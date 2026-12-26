@@ -57,6 +57,21 @@ test.describe('back button', () => {
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
   });
 
+  test('with nothing left to close, going back keeps the app open', async ({ page }) => {
+    await login(page, 'admin', env.adminEmail, env.adminPassword);
+    await expect(page.locator('.member-card').first()).toBeVisible({ timeout: 20000 });
+    const url = page.url().split('#')[0];
+    const rounds = await page.evaluate(() => /iPhone/.test(navigator.userAgent)) ? 3 : 1; // elsewhere a quick second press leaves, with a hint first
+    for (let i = 0; i < rounds; i += 1) {
+      await page.evaluate(() => history.back());
+      await page.waitForTimeout(400);
+      await stillThere(page, url);
+      await expect(page.locator('.member-card').first()).toBeVisible();
+    }
+    if (rounds === 1) await expect(page.locator('#toast-region')).toContainText('Çıkmak için tekrar geri gidin.');
+    expect(await page.evaluate(() => history.state?.zenBackGuard)).toBe(true);
+  });
+
   test('client: tab back to Özet, session screen closes and the session stays active', async ({ page, problems }) => {
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });

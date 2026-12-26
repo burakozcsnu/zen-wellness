@@ -71,6 +71,7 @@ test.describe('workout and diet plans', () => {
     const sets = typeof workout.setler === 'string' ? JSON.parse(workout.setler) : workout.setler;
     expect(sets.map(set => [set.ad, set.set_no, set.weight, set.reps, set.vucut])).toEqual([
       [exercise, 1, '40', '12', false], [exercise, 2, '45', '10', false], ['Push-Up', 1, '', '15', true], ['Push-Up', 2, '5', '8', true]]);
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Antrenman: Yeni antrenmanınız eklendi.');
     await page.locator('#tab-workouts').getByText('E2E Üst Vücut').first().click();
     await expect(page.locator('#detail-body')).toContainText('Vücut ağırlığı + 5 kg');
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
@@ -184,6 +185,7 @@ test.describe('workout and diet plans', () => {
     await expect.poll(async () => (await rest(admin, 'GET', `beslenme_planlari?select=id&member_id=eq.${memberId}`)).length, { timeout: 15000 }).toBe(1);
     const [plan] = await rest(admin, 'GET', `beslenme_planlari?select=*&member_id=eq.${memberId}`);
     expect(plan.plan_adi).toBe('E2E Haftalık Plan');
+    await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Beslenme planı: Yeni beslenme planınız eklendi.');
     const meals = typeof plan.ogunler === 'string' ? JSON.parse(plan.ogunler) : plan.ogunler;
     expect(meals).toHaveLength(1);
     expect(meals[0]).toMatchObject({ ogun_adi: 'Kahvaltı', ad: foodName });

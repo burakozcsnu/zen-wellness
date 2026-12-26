@@ -46,9 +46,18 @@ test.describe('trainer menu', () => {
     await expect(sidebar(page)).not.toHaveClass(/mobile-open/);
   });
 
-  test('scrolling, edge swipes, short swipes and swipes inside a form do not open it', async ({ page }) => {
+  test('a swipe from the edge goes back, and opens the menu when there is nothing to go back to', async ({ page }) => {
+    await page.locator('.member-card').first().click();
+    await expect(page.locator('#profile-view')).toHaveClass(/active/, { timeout: 20000 });
+    await swipe(page, [5, 600], [200, 605]);
+    await expect(page.locator('#members-view')).toHaveClass(/active/);
+    await expect(sidebar(page)).not.toHaveClass(/mobile-open/);
+    await swipe(page, [5, 600], [200, 605]);
+    await expect(sidebar(page)).toHaveClass(/mobile-open/);
+  });
+
+  test('scrolling, short swipes and swipes inside a form do not open it', async ({ page }) => {
     await swipe(page, [200, 300], [210, 650]);   // scrolling down
-    await swipe(page, [10, 600], [200, 600]);    // from the very edge (iPhone "back" gesture)
     await swipe(page, [150, 600], [185, 600]);   // too short
     await expect(sidebar(page)).not.toHaveClass(/mobile-open/);
     await page.locator('#global-search-keyword').scrollIntoViewIfNeeded();

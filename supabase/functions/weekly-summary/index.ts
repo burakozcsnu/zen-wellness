@@ -86,6 +86,19 @@ ${blocks.map(([title, lines]) => `<h2 style="margin:22px 0 4px;font-size:16px;co
 };
 
 // With testTo, one example goes to that address only: no client is mailed, and its unsubscribe link carries no client.
+// In the app and as a push (send-schedule-reminders sends it within a minute): the mail may sit in Promotions or junk.
+// The id is the same all week, so a second run does not remind twice. The mail is already sent, so a failure here is only logged.
+const remind = async (member: number, monday: number) => {
+    try {
+        await db('schedule_notifications?on_conflict=id', {
+            method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+            body: JSON.stringify({ id: monday + member, member_id: member, action: 'created', title: 'Haftalık özet', message: 'Haftalık özetiniz e-postanızda. Göremiyorsanız Tanıtımlar veya Gereksiz klasörüne bakın.' })
+        });
+    } catch (error) {
+        console.error(`Weekly reminder failed for member ${member}:`, String(error));
+    }
+};
+
 const sendAll = async (testTo?: string) => {
     const today = localDate(Date.now());
     const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS;
@@ -129,6 +142,7 @@ const sendAll = async (testTo?: string) => {
             });
             if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`);
             result.sent += 1;
+            if (!testTo) await remind(member.id, monday);
         } catch (error) {
             result.failed += 1;
             console.error(`Weekly summary failed for member ${member.id}:`, String(error)); // no name or address in the log

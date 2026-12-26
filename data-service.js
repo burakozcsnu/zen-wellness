@@ -66,7 +66,9 @@
             const writeQueue = queue => localStorage.setItem(queueKey, JSON.stringify(queue));
             const getOnline = () => typeof navigator === 'undefined' || navigator.onLine;
             const pendingEvent = detail => window.dispatchEvent(new CustomEvent('trainerpro-sync-queue', { detail }));
-            const countFor = (queue, userId) => queue.filter(item => item.userId === userId).length;
+            // Messages to a client wait in the same queue but follow from a change: the user made one change, not two.
+            const isChange = item => item.table !== 'schedule_notifications';
+            const countFor = (queue, userId) => queue.filter(item => item.userId === userId && isChange(item)).length;
             const isNetworkError = error => Boolean(error) && NETWORK_ERROR.test(error.message || String(error));
             const newQueueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
             const currentUserId = async () => {
@@ -205,7 +207,7 @@
                         failed.forEach(item => console.error('[Data service] Change set aside after failing:', item.table, item.operation, item.lastError));
                         window.dispatchEvent(new CustomEvent('trainerpro-sync-failed', { detail: { failed } }));
                     }
-                    if (processed) pendingEvent({ pending: ownPending });
+                    if (processed) pendingEvent({ pending: countFor(nextQueue, userId) });
                     if (authExpired) window.dispatchEvent(new CustomEvent('trainerpro-sync-auth'));
                 } finally {
                     flushing = false;
@@ -330,7 +332,7 @@
 
                 getPendingCount(userId) {
                     const queue = readQueue();
-                    return userId ? queue.filter(item => item.userId === userId).length : queue.length;
+                    return userId ? countFor(queue, userId) : queue.length;
                 },
 
                 // Logout: removes this user's (and owner-less) unsent and failed changes plus the data cache

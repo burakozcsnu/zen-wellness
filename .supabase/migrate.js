@@ -305,6 +305,7 @@ async function migrate() {
       );
       ALTER TABLE schedule_notifications
         ADD COLUMN IF NOT EXISTS push_sent_at TIMESTAMPTZ;
+      ALTER TABLE schedule_notifications ADD COLUMN IF NOT EXISTS title TEXT;
 
       CREATE TABLE IF NOT EXISTS schedule_attendance (
         id BIGINT PRIMARY KEY,

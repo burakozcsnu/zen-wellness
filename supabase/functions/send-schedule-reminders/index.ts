@@ -95,7 +95,7 @@ Deno.serve(async request => {
     const subscriptions = await fetchJson('push_subscriptions?select=*');
     let sent = 0;
     const scheduleNotifications = await fetchJson(
-        'schedule_notifications?select=id,member_id,message,action,created_at&push_sent_at=is.null&order=created_at.asc&limit=100'
+        'schedule_notifications?select=id,member_id,title,message,action,created_at&push_sent_at=is.null&order=created_at.asc&limit=100'
     );
 
     for (const schedule of schedules) {
@@ -144,7 +144,7 @@ Deno.serve(async request => {
         let retry = false;
         for (const subscription of subscriptions.filter((item: any) => item.member_id === notification.member_id)) {
             const result = await sendPush(subscription, JSON.stringify({
-                title: 'Zen Wellness Club program güncellemesi',
+                title: notification.title ? `Zen Wellness Club · ${notification.title}` : 'Zen Wellness Club program güncellemesi',
                 body: notification.message,
                 tag: `schedule-notification-${notification.id}`,
                 url: './'
