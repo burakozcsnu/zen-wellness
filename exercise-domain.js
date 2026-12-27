@@ -313,6 +313,18 @@
         return age >= 0 && age <= 120 ? age : null;
     };
 
+    // Opens WhatsApp with a ready message; the trainer reads it and presses send. A number that is not clearly a phone number
+    // is left out, and WhatsApp then asks whom to send to. Never put health data in here: the text goes through WhatsApp.
+    const whatsappLink = (name, phone, sessionsLeft = null) => {
+        const digits = String(phone || '').replace(/[^\d+]/g, '').replace(/^00/, '+');
+        const local = digits.match(/^(?:\+?90|0)?(5\d{9})$/);
+        const number = local ? `90${local[1]}` : /^\+[1-9]\d{8,14}$/.test(digits) ? digits.slice(1) : '';
+        const left = sessionsLeft === null ? null : Number(String(sessionsLeft).replace(',', '.'));
+        const text = `Merhaba ${String(name || '').trim().split(/\s+/)[0]}, ${left === null ? ''
+            : `${left > 0 ? `paketinizde ${formatNumber(left)} seans kaldı` : 'paketiniz tamamlandı'}. Yenilemek ister misiniz?`}`;
+        return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+    };
+
     // The onboarding branches as one readable line per topic, for the client columns the trainer already reads.
     const assessmentSummary = answers => {
         const line = (...parts) => parts.flat().filter(Boolean).join(' · ');
@@ -329,5 +341,5 @@
     };
 
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, assessmentSummary };
+        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
 })();

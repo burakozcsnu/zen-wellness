@@ -34,6 +34,7 @@
 .profile-edit-btn {
     align-self: center;
 }
+a.profile-edit-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .section-intro {
     display: flex;
     align-items: end;

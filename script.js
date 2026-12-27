@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.150';
+    const APP_VERSION = '1.3.151';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -5769,6 +5769,8 @@ window.editMeasurement = (id) => {
         const m = state.members.find(x => x.id == id);
         if (!m) return;
         document.getElementById('prof-name').innerText = m.ad_soyad;
+        document.getElementById('prof-whatsapp').href = window.TrainerProExerciseDomain.whatsappLink(m.ad_soyad, m.telefon,
+            sheetOverview?.kisiler?.find(person => person.uye == id)?.kalan ?? null);
         const photo = document.getElementById('prof-photo');
         if (photo) { photo.innerHTML = memberAvatar(m) + photoControls(m); showProfilePhotos(photo); }
         const meta = document.getElementById('prof-meta');

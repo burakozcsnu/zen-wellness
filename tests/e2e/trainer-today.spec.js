@@ -6,7 +6,7 @@ test('Bugün: today\'s session and answer from the database, ending packages and
   const admin = await signIn(env.adminEmail, env.adminPassword);
   const stamp = Date.now(), name = `E2E Bugün ${testInfo.project.name} ${stamp}`;
   const now = new Date(), today = now.toLocaleDateString('en-CA');
-  const [{ id }] = await rest(admin, 'POST', 'uyeler', { ad_soyad: name, brans: 'Fitness', cinsiyet: 'Erkek', trainer_id: 'burak-ozcan', kayit_tarihi: today });
+  const [{ id }] = await rest(admin, 'POST', 'uyeler', { ad_soyad: name, brans: 'Fitness', cinsiyet: 'Erkek', trainer_id: 'burak-ozcan', kayit_tarihi: today, telefon: '0532 111 11 11' });
   try {
     await rest(admin, 'POST', 'weekly_program_schedule', { id: stamp, member_id: id, day_of_week: now.getDay() || 7, start_time: '12:00', end_time: '13:00', branch: 'Yoga' });
     await rest(admin, 'POST', 'schedule_attendance', { id: stamp, member_id: id, schedule_id: stamp, occurrence_date: today, status: 'declined' });
@@ -30,6 +30,8 @@ test('Bugün: today\'s session and answer from the database, ending packages and
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await session.click();
     await expect(page.locator('#profile-view')).toHaveClass(/active/);
+    const message = new URL(await page.locator('#prof-whatsapp').getAttribute('href')); // not tapped: tests never open WhatsApp
+    expect([message.origin + message.pathname, message.searchParams.get('text')]).toEqual(['https://wa.me/905321111111', 'Merhaba E2E, paketinizde 1 seans kaldı. Yenilemek ister misiniz?']);
     expect(problems).toEqual([]);
   } finally { await rest(admin, 'DELETE', `uyeler?id=eq.${id}`); }
 });

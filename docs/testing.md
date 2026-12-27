@@ -77,6 +77,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | Client ticks exercises (and unticks), confirms/declines a session, notification opt-in answers without crashing | `client-actions.spec.js` | passing |
 | Trainer's "Bugün": today's sessions with the clients' answers, ending packages and debts from the sheet (people with a card only, never cached), a tap opens the client | `trainer-today.spec.js`, `payments-sheet.test.js` | new |
 | Client screen: five tabs at the bottom; Ölçümler, Belgeler, Bildirimler, theme, export and logout on Profil (works without loaded data); the week shown once | `portal-bar.spec.js`, `crawl.spec.js`, `theme.spec.js` | changed, run pending |
+| "WhatsApp mesajı" on a client's profile: right number, renewal text when the package is ending; sending is by hand | `exercise-domain.test.js`, `trainer-today.spec.js` | new, browser run pending |
 | After the questionnaire only the trainer changes a client's name | `rls-matrix.itest.js` | new, run pending (database rule needs the owner's approval) |
 | Client's "Paketim": own remaining sessions only, nothing when the name is not unique, never cached | `member-package.spec.js`, `payments-sheet.test.js` | new, browser run pending |
 | Ödemeler tab: one client's rows live from the Google Sheet, trainer only, others' rows never returned, renamed column or broken sheet is an error; the real sheet connection is checked by hand | `payments-sheet.test.js`, `payments-sheet.spec.js` | new |

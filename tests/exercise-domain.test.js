@@ -338,3 +338,13 @@ test('assessmentSummary: each branch becomes one line; a "no" branch says Yok', 
   assert.deepEqual({ ...karate }, { health: 'Diz, Bel · Menisküs · Doktor kısıtlaması: Zıplama · İlaç: Yok', allergies: 'Glutensiz · Fıstık', sport: 'Düzenli · Koşu',
     goal: 'Karate · Deneyim: 1-3 yıl · Yeşil kuşak · Kuşak sınavı' });
 });
+
+test('WhatsApp link: Turkish and foreign numbers, no guess for anything else, renewal text only when a package is ending', () => {
+  const read = (...args) => { const url = new URL(d.whatsappLink(...args)); return [url.pathname.slice(1), url.searchParams.get('text')]; };
+  for (const phone of ['0532 111 11 11', '(532) 111-11-11', '+90 532 111 11 11', '905321111111', '0090 532 111 11 11']) assert.equal(read('Ayşe', phone)[0], '905321111111', phone);
+  assert.equal(read('Ayşe', '+49 151 23456789')[0], '4915123456789');
+  for (const phone of [null, '', '1', '0212 555 11 11', '532 111']) assert.equal(read('Ayşe', phone)[0], '', String(phone));
+  assert.deepEqual(read(' Ayşe & Naz ', null), ['', 'Merhaba Ayşe, ']);
+  assert.equal(read('Ayşe Örnek', null, '1,5')[1], 'Merhaba Ayşe, paketinizde 1,5 seans kaldı. Yenilemek ister misiniz?');
+  assert.equal(read('Ayşe Örnek', null, '0')[1], 'Merhaba Ayşe, paketiniz tamamlandı. Yenilemek ister misiniz?');
+});
