@@ -1,4 +1,4 @@
-// The trainer's Google Sheet is the master for payments and attendance. This reads it live for ONE client card and never writes to it.
+// The trainer's Google Sheet is the master for payments and attendance. This reads it live, for one client card or as a short overview of all cards, and never writes to it.
 // Nothing is stored: rows of people without a card are dropped here. SHEET_URL is the Apps Script address (docs/payments-sheet.md), a secret.
 const env = (name: string) => {
     const value = Deno.env.get(name);
@@ -25,6 +25,27 @@ const table = (rows: string[][], headings: string[]) => {
     return rows.slice(1).map(row => places.map(place => String(row[place] ?? '').trim()));
 };
 
+const PACKAGE = ['Ad Soyad', 'Paket Seans', 'Kullanılan Seans', 'Kalan Seans', 'Toplam Ücret', 'Toplam Ödeme', 'Kalan Borç'];
+const readSheet = async () => {
+    const answer = await fetch(sheetUrl!, { signal: AbortSignal.timeout(12000) });
+    const sheet = answer.ok ? await answer.json().catch(() => null) : null; // Google answers some errors with a web page
+    if (!sheet) throw new Error(`Sheet: HTTP ${answer.status}, not the expected data`);
+    return sheet;
+};
+
+// Only what the trainer has to act on: people with a card whose package is ending (2 sessions or fewer left) or who still owe money.
+const overview = async () => {
+    const [sheet, cards] = await Promise.all([readSheet(), call('/rest/v1/uyeler?select=id,ad_soyad')]);
+    if (!cards.ok) throw new Error(`uyeler: HTTP ${cards.status}`);
+    const idOf = new Map((await cards.json()).map((card: any) => [nameKey(card.ad_soyad), card.id]));
+    const kisiler = table(sheet.ogrenciler, PACKAGE).filter(row => row[0] && idOf.has(nameKey(row[0]))).map(row => ({
+        uye: idOf.get(nameKey(row[0])),
+        kalan: row[3] !== '' && Number(row[3].replace(',', '.')) <= 2 ? row[3] : null,
+        borc: /[1-9]/.test(row[6]) && !/^[^\d]*[-(]/.test(row[6]) ? row[6] : null // any amount above zero, however the sheet writes it
+    })).filter(person => person.kalan !== null || person.borc);
+    return reply(200, { durum: 'tamam', kisiler });
+};
+
 Deno.serve(async request => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method !== 'POST') return reply(405, { error: 'Geçersiz istek.' });
@@ -32,7 +53,9 @@ Deno.serve(async request => {
         const authorization = request.headers.get('authorization');
         const user = authorization && await call('/auth/v1/user', { Authorization: authorization });
         if (!user || !user.ok || (await user.json()).app_metadata?.role !== 'admin') return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
-        const id = (await request.json().catch(() => null))?.uye;
+        const body = await request.json().catch(() => null);
+        const id = body?.uye;
+        if (body?.ozet === true) return sheetUrl ? await overview() : reply(200, { durum: 'bagli_degil' });
         if (!Number.isSafeInteger(id)) return reply(400, { error: 'Geçersiz istek.' });
         if (!sheetUrl) return reply(200, { durum: 'bagli_degil' });
 
@@ -41,11 +64,9 @@ Deno.serve(async request => {
         const name = nameKey((await cards.json())[0]?.ad_soyad);
         if (!name) return reply(404, { error: 'Danışan bulunamadı.' });
 
-        const answer = await fetch(sheetUrl, { signal: AbortSignal.timeout(12000) });
-        const sheet = answer.ok ? await answer.json().catch(() => null) : null; // Google answers some errors with a web page
-        if (!sheet) throw new Error(`Sheet: HTTP ${answer.status}, not the expected data`);
+        const sheet = await readSheet();
         const [paket, seanslar, odemeler] = [
-            table(sheet.ogrenciler, ['Ad Soyad', 'Paket Seans', 'Kullanılan Seans', 'Kalan Seans', 'Toplam Ücret', 'Toplam Ödeme', 'Kalan Borç']),
+            table(sheet.ogrenciler, PACKAGE),
             table(sheet.seanslar, ['Öğrenci Adı', 'Tarih', 'Durum', 'Notlar']),
             table(sheet.odemeler, ['Öğrenci Adı', 'Tarih', 'Tutar', 'Ödeme Yöntemi'])
         ].map(rows => rows.filter(row => nameKey(row[0]) === name).map(row => row.slice(1)));

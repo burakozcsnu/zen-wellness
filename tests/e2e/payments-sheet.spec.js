@@ -22,7 +22,7 @@ test('Ödemeler: package, payments and sessions of the open client; text from th
   await expect(box).toContainText('Ödemeler (1)');
   await expect(box).toContainText('Seanslar (2)');
   await expect(box).toContainText('<img src=x onerror=alert(1)>');
-  expect(asked[0]).toEqual({ uye: id });
+  expect(asked.filter(q => !q.ozet)[0]).toEqual({ uye: id }); // the Bugün screen asks for the overview (ozet) first
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('payments.png') });
   answer = { durum: 'bulunamadi' };

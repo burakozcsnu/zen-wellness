@@ -44,7 +44,7 @@ A Turkish-language progressive web app (PWA) for fitness and karate trainers. Tr
 | `supabase/templates/` | Turkish login emails. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/membership/` | Members-only sign-up: applications, trainer's decision, invitation. Public sign-up stays off in Supabase. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/weekly-summary/` | Monday e-mail to clients (no health data) and its unsubscribe link. Not deployed by CI (see `docs/email.md`) |
-| `supabase/functions/payments-sheet/` | Reads the trainer's Google Sheet (payments, attendance) live for one client; trainer only, stores nothing. Not deployed by CI (see `docs/payments-sheet.md`) |
+| `supabase/functions/payments-sheet/` | Reads the trainer's Google Sheet (payments, attendance) live for one client, or an overview of ending packages and debts; trainer only, stores nothing. Not deployed by CI (see `docs/payments-sheet.md`) |
 | `website/` | Public website for `www.zensinop.live` (static). Not part of the app deploy; the app keeps its own address. |
 | `.supabase/migrate*.js` | Legacy migration scripts, run by CI against production. `migrate_auth.js` fails the deploy if any RLS policy allows anonymous or unconditional access. Each script is one transaction; `migrate_auth.js` also fails on any policy it did not create. |
 | `types/` | Type-check config (`npm run typecheck`, run in CI). Not shipped. |

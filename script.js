@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.147';
+    const APP_VERSION = '1.3.148';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -295,6 +295,8 @@
         // Logged sets are personal data: nothing of the last user stays in memory for the next one.
         state.workoutSessions = [];
         state.attendance = [];
+        todayReplies = sheetOverview = null;
+        sheetOverviewAt = 0;
         state.sessionSteps = [];
         state.activeWorkoutSession = null;
         savedStepIds.clear();
@@ -3128,9 +3130,66 @@
         }
     }
 
+    // "Bugün" on the trainer's first screen: today's sessions with the clients' answers, and who needs a new package or still owes money.
+    // The answers and the sheet's figures live only in memory, never in the offline cache.
+    let todayReplies = null; // { date, byId: Map of schedule id -> status }, or null when unknown
+    let sheetOverview = null; // the payments-sheet answer
+    let sheetOverviewAt = 0;
+    function renderTrainerToday() {
+        const box = document.getElementById('trainer-today');
+        if (!box) return;
+        const now = new Date();
+        const minutes = now.getHours() * 60 + now.getMinutes();
+        const replies = todayReplies?.date === window.TrainerProDataService.localDate(now) ? todayReplies.byId : null;
+        const memberOf = id => state.members.find(member => member.id == id);
+        const sessions = state.schedules.filter(item => Number(item.day_of_week) === (now.getDay() || 7) && isValidScheduleTime(item.start_time))
+            .sort((a, b) => a.start_time.localeCompare(b.start_time));
+        const answer = id => ({ attending: ['is-yes', 'Gelecek'], declined: ['is-no', 'Gelmeyecek'] })[replies.get(String(id))] || ['', 'Yanıt yok'];
+        const row = (id, content, className = '') => `<li><button type="button" class="trainer-today-row ${className}" onclick="window.openProfile(${Number(id)})">${content}</button></li>`;
+        const people = (sheetOverview?.kisiler || []).filter(person => memberOf(person.uye));
+        const ending = people.filter(person => person.kalan !== null), owing = people.filter(person => person.borc);
+        const list = (title, rows, text) => rows.length ? `<h3>${title}</h3><ul>${rows.map(person =>
+            row(person.uye, `<strong>${escapeHtml(memberOf(person.uye).ad_soyad)}</strong><span>${escapeHtml(text(person))}</span>`)).join('')}</ul>` : '';
+        const open = box.querySelector('details')?.open ? ' open' : ''; // a refresh does not close the list
+        box.innerHTML = `<h2 id="trainer-today-title">Bugün <small>${now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}</small></h2>
+            ${sessions.length ? `<ul>${sessions.map(item => {
+                const [tone, label] = replies ? answer(item.id) : ['', ''];
+                return row(item.member_id, `<b>${escapeHtml(item.start_time.slice(0, 5))}</b><strong>${escapeHtml(memberOf(item.member_id)?.ad_soyad || 'Üye bulunamadı')}<small>${escapeHtml(item.branch)}</small></strong>
+                    ${label ? `<span class="trainer-today-answer ${tone}">${label}</span>` : ''}`, scheduleEndMinutes(item) <= minutes ? 'is-over' : '');
+            }).join('')}</ul>` : '<p>Bugün seans yok.</p>'}
+            ${people.length ? `<details${open}><summary>${[ending.length && `${ending.length} paket bitmek üzere`, owing.length && `${owing.length} kişinin borcu var`].filter(Boolean).join(' · ')}</summary>
+                ${list('Paketi bitmek üzere', ending, person => `Kalan seans: ${person.kalan}`)}${list('Kalan borç', owing, person => person.borc)}</details>` : ''}
+            ${sheetOverview?.error ? `<p>${escapeHtml(sheetOverview.error)}</p>` : ''}`;
+    }
+
+    async function loadTrainerToday() {
+        const userId = currentUserId;
+        if (!navigator.onLine || !userId) return renderTrainerToday();
+        const date = window.TrainerProDataService.localDate();
+        // The sheet is slow to answer and changes rarely: at most once in five minutes.
+        const sheetDue = Date.now() - sheetOverviewAt > 5 * 60000;
+        if (sheetDue) sheetOverviewAt = Date.now();
+        const [{ data, error }] = await Promise.all([
+            supabase.from('schedule_attendance').select('schedule_id,status').eq('occurrence_date', date),
+            sheetDue && functionRequest('payments-sheet', { ozet: true }).catch(failure => {
+                handleError(failure, 'Payments overview');
+                return { error: 'Paket ve ödeme bilgileri şu anda okunamadı.' };
+            }).then(answer => { if (currentUserId === userId) { sheetOverview = answer; renderTrainerToday(); } })
+        ]);
+        if (currentUserId !== userId) return; // logged out meanwhile
+        if (error) handleError(error, 'Attendance of today');
+        todayReplies = error ? null : { date, byId: new Map(data.map(item => [String(item.schedule_id), item.status])) };
+        renderTrainerToday();
+    }
+    // Answers arrive without a live event, and past sessions fade as the day goes on.
+    setInterval(() => {
+        if (!document.hidden && document.body.classList.contains('portal-entered') && document.querySelector('#members-view.active')) loadTrainerToday();
+    }, 60000);
+
     function renderMembers() {
         const grid = document.getElementById('members-grid');
         if (!grid) return;
+        renderTrainerToday();
         const overview = document.getElementById('member-overview');
         if (overview) {
             const branchCount = new Set(state.members.map(member => member.brans).filter(Boolean)).size;
@@ -6149,6 +6208,7 @@ window.editMeasurement = (id) => {
             refreshAll();
             loadMeasuredMembers();
             loadApplications();
+            loadTrainerToday().catch(error => handleError(error, 'Today'));
             setSyncStatus('online', 'Senkronize edildi');
             window.setTimeout(() => {
                 if (navigator.onLine) setSyncStatus('online', 'Çevrimiçi');

@@ -15,6 +15,7 @@ test.before(async () => {
       const role = { 'Bearer trainer': 'admin', 'Bearer client': 'user' }[options.headers.Authorization];
       return role ? Response.json({ app_metadata: { role }, user_metadata: { role: 'admin' } }) : new Response('{}', { status: 401 });
     }
+    if (url.endsWith('select=id,ad_soyad')) return Response.json(Object.entries(cards).map(([id, ad_soyad]) => ({ id: Number(id), ad_soyad })));
     const name = cards[url.match(/id=eq\.(\d+)$/)[1]];
     return Response.json(name === undefined ? [] : [{ ad_soyad: name }]);
   };
@@ -29,8 +30,8 @@ test.beforeEach(() => {
     odemeler: [['Tarih', 'Öğrenci Adı', 'Tutar', 'Ödeme Yöntemi'], ['27.11.2026', 'Işıl İnce', '18,000.00 ₺', 'Nakit'], ['27.11.2026', 'Eski Üye', '1 ₺', 'Nakit']]
   };
 });
-const ask = async (uye, authorization = 'Bearer trainer') => {
-  const response = await handler(new Request('https://fn.example/', { method: 'POST', headers: authorization ? { authorization } : {}, body: JSON.stringify({ uye }) }));
+const ask = async (uye, authorization = 'Bearer trainer', body = { uye }) => {
+  const response = await handler(new Request('https://fn.example/', { method: 'POST', headers: authorization ? { authorization } : {}, body: JSON.stringify(body) }));
   return { status: response.status, body: await response.json() };
 };
 
@@ -53,4 +54,20 @@ test('only the trainer may ask; unknown cards, people missing from the sheet and
   for (const id of ['1', null, 1.5]) assert.equal((await ask(id)).status, 400);
   sheet = '<html>sign in</html>';
   assert.equal((await ask(1)).status, 502);
+});
+
+test('the overview names only people with a card whose package is ending or who owe money, and only to the trainer', async () => {
+  const overview = who => ask(null, who, { ozet: true });
+  const person = (left, debt) => { sheet.ogrenciler[2][5] = left; sheet.ogrenciler[2][8] = debt; };
+  for (const [left, debt, expected] of [
+    ['2', '0.00 ₺', { kalan: '2', borc: null }], ['0', '-', { kalan: '0', borc: null }], ['-1', '', { kalan: '-1', borc: null }],
+    ['3', '9.000,00 ₺', { kalan: null, borc: '9.000,00 ₺' }], ['10', '18,000.00 ₺', { kalan: null, borc: '18,000.00 ₺' }],
+    ['10', '-1,500.00 ₺', null], ['', '0', null], ['?', '₺0,00', null]
+  ]) {
+    person(left, debt);
+    assert.deepEqual((await overview()).body, { durum: 'tamam', kisiler: expected ? [{ uye: 1, ...expected }] : [] }, `${left} / ${debt}`);
+  }
+  for (const who of ['Bearer client', 'Bearer wrong', null]) assert.equal((await ask(null, who, { ozet: true })).status, 403);
+  sheet = '<html>sign in</html>';
+  assert.equal((await overview()).status, 502);
 });
