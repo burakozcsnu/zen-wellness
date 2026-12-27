@@ -128,6 +128,7 @@ test.describe('client portal actions', () => {
     await page.route('**/functions/v1/membership', route => { announced.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-portal-tab="account"]').click();
     await page.locator('[data-portal-tab="documents"]').click();
     const section = page.locator('[data-portal-section="documents"]');
     const send = async (file, mimeType) => {

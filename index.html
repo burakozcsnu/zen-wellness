@@ -57,9 +57,9 @@
         }, 8000);
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.148">
-    <script src="vendor/supabase.js?v=1.3.148"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.148"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.149">
+    <script src="vendor/supabase.js?v=1.3.149"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.149"></script>
     </head>
 
     <body class="dark-theme">
@@ -126,9 +126,6 @@
                 <img src="icons/logo-720.png" alt="Zen Wellness Club">
                 <span>Wellness Club</span>
             </div>
-            <button type="button" class="theme-toggle" onclick="window.cycleTheme()">Tema: Otomatik</button>
-            <button type="button" class="btn-logout" onclick="window.handleAdminLogout()">Çıkış Yap</button>
-            <button type="button" class="auth-secondary" onclick="window.exportMyData()">Verilerimi Dışa Aktar</button>
         </header>
         <main class="member-portal-content">
             <div id="member-portal-status" class="sync-status" role="status" aria-live="polite"></div>
@@ -137,18 +134,27 @@
                     onclick="window.selectMemberPortalTab('overview')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Bugün</button>
                 <button type="button" data-portal-tab="schedule"
                     onclick="window.selectMemberPortalTab('schedule')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Programım</button>
-                <button type="button" data-portal-tab="notifications"
-                    onclick="window.selectMemberPortalTab('notifications')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></svg>Bildirimler</button>
-                <button type="button" data-portal-tab="measurements"
-                    onclick="window.selectMemberPortalTab('measurements')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>Ölçümler</button>
                 <button type="button" data-portal-tab="workouts"
                     onclick="window.selectMemberPortalTab('workouts')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>Antrenman</button>
                 <button type="button" data-portal-tab="nutrition"
                     onclick="window.selectMemberPortalTab('nutrition')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2-2-7-1-7 5 0 4 3 9 7 9s7-5 7-9c0-6-5-7-7-5z"/><path d="M12 7c0-2 1-4 3-4"/></svg>Beslenme</button>
-                <button type="button" data-portal-tab="documents"
-                    onclick="window.selectMemberPortalTab('documents')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>Belgeler</button>
+                <button type="button" data-portal-tab="account"
+                    onclick="window.selectMemberPortalTab('account')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Profil</button>
             </nav>
             <div id="member-portal-content"></div>
+            <!-- Not part of the loaded data: logout must work even when loading fails. -->
+            <section class="member-portal-card member-portal-section member-account" data-portal-section="account" hidden>
+                <h2>Profil</h2>
+                <button type="button" data-portal-tab="measurements"
+                    onclick="window.selectMemberPortalTab('measurements')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>Ölçümler</button>
+                <button type="button" data-portal-tab="documents"
+                    onclick="window.selectMemberPortalTab('documents')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>Belgeler</button>
+                <button type="button" data-portal-tab="notifications"
+                    onclick="window.selectMemberPortalTab('notifications')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z"/><path d="M10 21h4"/></svg>Bildirimler</button>
+                <button type="button" class="theme-toggle" onclick="window.cycleTheme()">Tema: Otomatik</button>
+                <button type="button" onclick="window.exportMyData()">Verilerimi Dışa Aktar</button>
+                <button type="button" class="btn-logout" onclick="window.handleAdminLogout()">Çıkış Yap</button>
+            </section>
         </main>
         <div id="member-session" class="member-session" role="dialog" aria-modal="true" aria-labelledby="member-session-title" hidden>
             <header class="member-session-header">
@@ -1096,9 +1102,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.148"></script>
-    <script src="exercise-domain.js?v=1.3.148"></script>
-    <script src="script.js?v=1.3.148"></script>
+    <script src="data-service.js?v=1.3.149"></script>
+    <script src="exercise-domain.js?v=1.3.149"></script>
+    <script src="script.js?v=1.3.149"></script>
 </body>
 
 </html>

@@ -112,7 +112,8 @@ test.describe('theme: system default, toggle, persistence', () => {
   test('the client portal button cycles Otomatik, Açık, Koyu, persists over a reload, and keeps the layout', async ({ page, problems }) => {
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
-    const button = page.locator('.member-portal-header .theme-toggle');
+    await page.locator('[data-portal-tab="account"]').click();
+    const button = page.locator('.member-account .theme-toggle');
     await expect(button).toHaveText('Tema: Otomatik');
     expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await button.click();
@@ -124,10 +125,10 @@ test.describe('theme: system default, toggle, persistence', () => {
     expect(await choice(page)).toBe('dark');
     await page.reload(); // the choice must already be applied before the portal reopens
     expect(await theme(page)).toBe('dark');
-    await expect(page.locator('.member-portal-header .theme-toggle')).toHaveText('Tema: Koyu', { timeout: 20000 });
+    await expect(page.locator('.member-account .theme-toggle')).toHaveText('Tema: Koyu', { timeout: 20000 });
     expect(await theme(page)).toBe('dark');
     await page.evaluate(() => window.cycleTheme()); // the button's own handler
-    await expect(page.locator('.member-portal-header .theme-toggle')).toHaveText('Tema: Otomatik');
+    await expect(page.locator('.member-account .theme-toggle')).toHaveText('Tema: Otomatik');
     expect(await theme(page)).toBe('light'); // auto again: the system is light
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(clean(problems)).toEqual([]);
@@ -248,8 +249,9 @@ test.describe('light theme: measured contrast and charts', () => {
     await page.waitForTimeout(600);
     await expectAa(page, 'client header and overview');
     const tabs = await page.locator('[data-portal-tab]').evaluateAll(list => list.map(b => b.dataset.portalTab));
-    expect(tabs.length).toBe(7);
+    expect(tabs.length).toBe(8);
     for (const tab of tabs) {
+      if (!await page.locator(`[data-portal-tab="${tab}"]`).isVisible()) await page.locator('[data-portal-tab="account"]').click();
       await page.locator(`[data-portal-tab="${tab}"]`).click();
       await page.waitForTimeout(400);
       await expectAa(page, `client tab ${tab}`);

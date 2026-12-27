@@ -97,6 +97,7 @@ test.describe('onboarding wizard with KVKK consent', () => {
     expect(measurements.map(m => m.weight)).toEqual([68.5]);
 
     // 5. The client sees the receipt in their Belgeler list.
+    await page.locator('[data-portal-tab="account"]').click();
     await page.locator('[data-portal-tab="documents"]').click();
     await expect(page.locator('[data-portal-section="documents"]')).toContainText('KVKK Açık Rıza Kaydı');
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);

@@ -139,7 +139,7 @@ test.describe('visible errors', () => {
 test.describe('version tag', () => {
   test('shows the real app version', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#version-tag')).toHaveText('v1.3.148 - Zen Wellness Club');
+    await expect(page.locator('#version-tag')).toHaveText('v1.3.149 - Zen Wellness Club');
   });
 });
 
@@ -231,6 +231,7 @@ test.describe('logout with a pending write', () => {
       await page.route('**/rest/v1/workout_completions*', route => route.request().method() === 'GET' ? route.fallback() : route.abort('connectionfailed'));
       await item.getByRole('button').click();
       await expect.poll(() => queueLength(page), { timeout: 10000 }).toBe(1);
+      await page.locator('[data-portal-tab="account"]').click();
       bad.length = 0; // only what happens from the logout on counts
       await page.getByRole('button', { name: /Çıkış Yap/ }).first().click();
       await expect(page.locator('#brand-splash')).toBeVisible({ timeout: 20000 });

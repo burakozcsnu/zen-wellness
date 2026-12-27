@@ -39,6 +39,7 @@ test('client: every portal tab opens without errors', async ({ page, env, proble
   const count = await tabs.count();
   expect(count).toBeGreaterThan(3);
   for (let i = 0; i < count; i++) {
+    if (!await tabs.nth(i).isVisible()) await page.locator('[data-portal-tab="account"]').click(); // Ölçümler, Belgeler, Bildirimler
     await tabs.nth(i).click();
     await page.waitForTimeout(300);
   }

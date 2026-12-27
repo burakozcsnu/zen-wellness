@@ -362,6 +362,7 @@ test.describe('pending button layout (phone)', () => {
 
     test('client: Belgeler and the last control can be clicked with the button shown', async ({ page }) => {
       await loginSeeded(page, 'user', env.clientEmail, env.clientPassword, '#member-portal');
+      await page.locator('[data-portal-tab="account"]').click();
       await page.getByRole('button', { name: 'Belgeler', exact: true }).click({ trial: true });
       await page.locator('#member-portal :is(button, a, input, select, textarea):visible').last().click({ trial: true });
     });

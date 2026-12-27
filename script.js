@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.148';
+    const APP_VERSION = '1.3.149';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -257,6 +257,7 @@
         document.getElementById('brand-splash')?.classList.add('is-hidden');
         document.getElementById('app-wrapper')?.setAttribute('hidden', '');
         document.getElementById('member-portal')?.removeAttribute('hidden');
+        window.selectMemberPortalTab('overview', true); // the last logout was tapped on the Profil tab
         portalTabTrail = [];
         if (!fromWebsite) showInstallHint();
         loadMemberPortal();
@@ -816,7 +817,7 @@
                 const key = `${item.id}:${date}`;
                 const status = attendanceByKey.get(key);
                 return `<div class="member-calendar-session">
-                    <span>${escapePortalText(item.start_time.slice(0, 5))} · ${escapePortalText(item.branch)}</span>
+                    <span>${escapePortalText(item.start_time.slice(0, 5))}${item.end_time ? ` - ${escapePortalText(item.end_time.slice(0, 5))}` : ''} · ${escapePortalText(item.branch)}${item.notes ? `<small>${escapePortalText(item.notes)}</small>` : ''}</span>
                     <button class="btn-secondary" type="button" onclick="window.toggleScheduleAttendance(${item.id}, '${date}', '${status === 'attending' ? 'declined' : 'attending'}')">${status === 'attending' ? 'Katılacağım ✓' : status === 'declined' ? 'Katılmayacağım' : 'Katılacağım'}</button>
                 </div>`;
             }).join('') : '<span class="member-portal-muted">Seans yok</span>'}</div>`;
@@ -916,13 +917,7 @@
             <section class="member-portal-card member-portal-section" data-portal-section="schedule">
                 <h2>Haftalık programım</h2>
                 <div class="member-schedule-calendar">${calendarMarkup}</div>
-                ${sortedSchedules.length ? `<ul class="member-portal-list member-schedule-list">${sortedSchedules.map(item => `
-                    <li>
-                        <strong>${escapePortalText(getScheduleDayName(item.day_of_week))}</strong>
-                        <span>${escapePortalText(item.start_time.slice(0, 5))} - ${escapePortalText(item.end_time?.slice(0, 5) || '--:--')}</span>
-                        <b>${escapePortalText(item.branch)}</b>
-                        ${item.notes ? `<small>${escapePortalText(item.notes)}</small>` : ''}
-                    </li>`).join('')}</ul>` : '<p class="member-portal-muted">Henüz haftalık seans atanmadı.</p>'}
+                ${sortedSchedules.length ? '' : '<p class="member-portal-muted">Henüz haftalık seans atanmadı.</p>'}
             </section>
             <section class="member-portal-card member-portal-section" data-portal-section="notifications">
                 <h2>Bildirim Merkezi</h2>
@@ -1115,7 +1110,8 @@
             section.hidden = section.dataset.portalSection !== tab;
         });
         document.querySelectorAll('[data-portal-tab]').forEach(button => {
-            button.classList.toggle('active', button.dataset.portalTab === tab);
+            // Ölçümler, Belgeler and Bildirimler are opened from Profil, so Profil stays marked and one tap leads back to it.
+            button.classList.toggle('active', button.dataset.portalTab === tab || (button.dataset.portalTab === 'account' && Boolean(document.querySelector(`.member-account [data-portal-tab="${tab}"]`))));
         });
     };
 

@@ -64,6 +64,7 @@ test('client: portal with a 2,000-measurement history', async ({ page, env, prob
   const start = Date.now();
   await login(page, 'user', env.clientEmail, env.clientPassword);
   await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 120000 }); // data loaded; an earlier tap is lost to the re-render
+  await page.locator('[data-portal-tab="account"]').click();
   await page.locator('[data-portal-tab="measurements"]').click();
   await expect(page.locator('[data-portal-section="measurements"]')).toBeVisible();
   const ready = Date.now() - start;

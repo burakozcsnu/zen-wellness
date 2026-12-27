@@ -76,14 +76,15 @@ test.describe('trainer menu', () => {
   });
 });
 
-test('client header: every button keeps its text inside its box and on screen', async ({ page }) => {
+test('client Profil page: every button keeps its text inside its box and on screen', async ({ page }) => {
   await login(page, 'user', env.clientEmail, env.clientPassword);
   await expect(page.locator('#member-portal')).toBeVisible({ timeout: 20000 });
-  const buttons = await page.locator('.member-portal-header button').evaluateAll(list => list.map(b => {
+  await page.locator('[data-portal-tab="account"]').click();
+  const buttons = await page.locator('.member-account button').evaluateAll(list => list.map(b => {
     const r = b.getBoundingClientRect();
     return { text: b.innerText, clipped: b.scrollWidth > b.clientWidth, offScreen: r.right > innerWidth + 1 || r.left < -1, height: Math.round(r.height) };
   }));
-  expect(buttons.length).toBe(3); // theme, logout, export
+  expect(buttons.length).toBe(6); // measurements, documents, notifications, theme, export, logout
   for (const b of buttons) {
     expect(b.clipped, `${b.text} text sticks out of its box`).toBe(false);
     expect(b.offScreen, `${b.text} is off screen`).toBe(false);

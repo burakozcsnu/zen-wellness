@@ -137,6 +137,7 @@ test.describe('client data export', () => {
   test('"Verilerimi Dışa Aktar" downloads a file holding only that client\'s own data', async ({ page }) => {
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-portal-tab="account"]').click();
     const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Verilerimi Dışa Aktar' }).click()]);
     expect(download.suggestedFilename()).toBe(`trainer-pro-veriler-${new Date().toISOString().slice(0, 10)}.json`);
     const data = JSON.parse(require('fs').readFileSync(await download.path(), 'utf8'));

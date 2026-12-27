@@ -6,7 +6,7 @@ test.use({ serviceWorkers: 'block' });
 const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
-const tabs = ['overview', 'schedule', 'notifications', 'measurements', 'workouts', 'nutrition', 'documents'];
+const tabs = ['overview', 'schedule', 'workouts', 'nutrition', 'account', 'measurements', 'account', 'documents', 'account', 'notifications']; // the last three are opened from Profil
 const bar = page => page.locator('nav.member-portal-tabs');
 
 test.describe('client portal bottom bar', () => {
@@ -42,16 +42,16 @@ test.describe('client portal bottom bar', () => {
     test.beforeEach(({}, info) => test.skip(!info.project.name.startsWith('phone'), 'phone layout only'));
 
     for (const [width, height] of [[375, 667], [320, 568]]) {
-      test(`bar sits at the bottom edge, seven tabs inside the screen, 44 px high (${width} px)`, async ({ page, problems }) => {
+      test(`bar sits at the bottom edge, five tabs inside the screen, 44 px high (${width} px)`, async ({ page, problems }) => {
         await page.setViewportSize({ width, height });
         await open(page);
         const box = await bar(page).boundingBox();
         expect(Math.round(box.y + box.height)).toBe(height);
-        const rects = await page.locator('[data-portal-tab]').evaluateAll(list => list.map(b => {
+        const rects = await bar(page).locator('[data-portal-tab]').evaluateAll(list => list.map(b => {
           const r = b.getBoundingClientRect();
           return { left: r.left, right: r.right, bottom: r.bottom, height: r.height, svgHidden: b.querySelector('svg')?.getAttribute('aria-hidden') };
         }));
-        expect(rects).toHaveLength(7);
+        expect(rects).toHaveLength(5);
         for (const r of rects) {
           expect(r.left).toBeGreaterThanOrEqual(0);
           expect(r.right).toBeLessThanOrEqual(width + 0.5);
@@ -72,13 +72,13 @@ test.describe('client portal bottom bar', () => {
       test(`no tab label is cut off, labels are at least 10 px, every tab has the same height (${width} px)`, async ({ page }) => {
         await page.setViewportSize({ width, height: 640 });
         await open(page);
-        const labels = await page.locator('[data-portal-tab]').evaluateAll(list => list.map(b => {
+        const labels = await bar(page).locator('[data-portal-tab]').evaluateAll(list => list.map(b => {
           const text = [...b.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
           const r = document.createRange();
           r.selectNodeContents(text);
           return { text: text.textContent.trim(), fits: b.scrollWidth <= b.clientWidth, textFits: r.getBoundingClientRect().width <= b.clientWidth && r.getBoundingClientRect().right <= innerWidth && r.getBoundingClientRect().left >= 0, font: parseFloat(getComputedStyle(b).fontSize), height: b.getBoundingClientRect().height };
         }));
-        expect(labels).toHaveLength(7);
+        expect(labels).toHaveLength(5);
         for (const l of labels) {
           expect(l.fits, `${l.text} scrollWidth`).toBe(true);
           expect(l.textFits, `${l.text} text width`).toBe(true);
@@ -113,6 +113,7 @@ test.describe('client portal bottom bar', () => {
           const height = await page.evaluate(() => document.documentElement.scrollHeight);
           if (height > longest.height) longest = { tab, height };
         }
+        if (!await page.locator(`[data-portal-tab="${longest.tab}"]`).isVisible()) await page.locator('[data-portal-tab="account"]').click();
         await page.locator(`[data-portal-tab="${longest.tab}"]`).click();
         expect(longest.height).toBeGreaterThan(480);
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -137,6 +138,20 @@ test.describe('client portal bottom bar', () => {
       });
     }
 
+    test('Profil leads to Ölçümler, Belgeler and Bildirimler, stays marked, and a second tap comes back', async ({ page }) => {
+      await open(page);
+      const profil = page.locator('[data-portal-tab="account"]');
+      for (const [tab, name] of [['measurements', 'Ölçümler'], ['documents', 'Belgeler'], ['notifications', 'Bildirimler']]) {
+        await profil.click();
+        await page.locator('.member-account').getByRole('button', { name, exact: true }).click();
+        await expect(page.locator(`[data-portal-section="${tab}"]`)).toBeVisible();
+        await expect(page.locator('.member-account')).toBeHidden();
+        await expect(profil).toHaveClass(/active/);
+      }
+      await profil.click();
+      for (const button of await page.locator('.member-account button').all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    });
+
     test('the session screen covers the bar', async ({ page }) => {
       await open(page);
       await page.locator('[data-portal-tab="workouts"]').click();
@@ -154,8 +169,9 @@ test.describe('client portal bottom bar', () => {
     await open(page);
     await expect(bar(page)).not.toHaveCSS('position', 'fixed');
     await expect(page.locator('[data-portal-tab="overview"] svg')).toBeHidden();
-    const tops = await page.locator('[data-portal-tab]').evaluateAll(tabs => new Set(tabs.map(tab => tab.getBoundingClientRect().top)).size);
+    const tops = await bar(page).locator('[data-portal-tab]').evaluateAll(tabs => new Set(tabs.map(tab => tab.getBoundingClientRect().top)).size);
     expect(tops, 'all tabs share one row').toBe(1);
+    await page.locator('[data-portal-tab="account"]').click();
     const exportBox = await page.getByRole('button', { name: 'Verilerimi Dışa Aktar' }).boundingBox();
     expect(exportBox.x + exportBox.width, 'the export button is not cut off').toBeLessThanOrEqual(page.viewportSize().width);
   });
