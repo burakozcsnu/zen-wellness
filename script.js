@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.146';
+    const APP_VERSION = '1.3.147';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -112,7 +112,7 @@
                 'Şifre sıfırlama isteği zaman aşımına uğradı.'
             );
             if (error) throw error;
-            showAuthError('Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.');
+            showAuthError('Şifre sıfırlama bağlantısı e-posta adresinize gönderildi. Göremiyorsanız Gereksiz (spam) klasörüne de bakın.');
         } catch (error) {
             handleError(error, 'Password reset');
             showAuthError('Şifre sıfırlama bağlantısı gönderilemedi.');
@@ -122,8 +122,8 @@
     let recoveryPending = new URLSearchParams(window.location.search).has('reset') || window.location.hash.includes('type=recovery');
     // An approved applicant arrives the same way from the invitation e-mail and chooses a first password.
     const invited = new URLSearchParams(window.location.search).has('davet') || window.location.hash.includes('type=invite');
-    // A link the trainer copied by hand carries the token itself (see the membership function); it is used once, below.
-    let inviteToken = window.location.hash.match(/^#davet=([\w-]+)$/)?.[1];
+    // The links in our e-mails (through website/uygulama.html) and the one the trainer copies by hand carry the token itself; it is used once, below.
+    let linkToken = window.location.hash.match(/^#(?:davet|sifre)=([\w-]+)$/)?.[1];
     if (invited) recoveryPending = true;
     const openedFromEmailLink = /[#&](access_token|error)=/.test(window.location.hash);
     const finishRecovery = () => {
@@ -376,12 +376,15 @@
         if (recoveryPending && ['PASSWORD_RECOVERY', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event)) {
             showStartScreen();
             window.setTimeout(async () => {
-                if (inviteToken) {
-                    const token_hash = inviteToken;
-                    inviteToken = null;
-                    const { error } = await supabase.auth.verifyOtp({ token_hash, type: 'invite' });
-                    if (!error) return; // SIGNED_IN follows and opens the password window
-                    handleError(error, 'Invitation link');
+                if (linkToken) {
+                    const token_hash = linkToken;
+                    linkToken = null;
+                    const { error } = await supabase.auth.verifyOtp({ token_hash, type: invited ? 'invite' : 'recovery' });
+                    if (!error) { // SIGNED_IN or PASSWORD_RECOVERY opens the password window; a reload must not try the used token again
+                        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+                        return;
+                    }
+                    handleError(error, 'E-mail link');
                     session = null;
                     if (error.name === 'AuthRetryableFetchError') { // the link is still unused: keep it in the address
                         window.enterPortal();
@@ -514,7 +517,7 @@
                 });
                 event.target.reset();
                 window.toggleMembershipForm();
-                showAuthError('Başvurunuz alındı. Onaylandığında hesabınızı açmanız için size e-posta göndereceğiz.');
+                showAuthError('Başvurunuz alındı. Onaylandığında hesabınızı açmanız için size e-posta göndereceğiz. Göremezseniz Gereksiz (spam) klasörüne de bakın.');
                 return;
             }
             const { error } = await withAuthTimeout(

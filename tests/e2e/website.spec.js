@@ -69,3 +69,18 @@ test('website: the link in the weekly e-mail forwards to the app', async ({ page
   await page.goto('/website/uygulama').catch(() => {}); // the forward may interrupt the load
   await expect(page).toHaveURL('https://burakozcsnu.github.io/zen-wellness/');
 });
+
+test('website: the links in the login e-mails hand their token to the app; anything else is dropped', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one browser is enough');
+  await page.route('https://burakozcsnu.github.io/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>app</h1>' }));
+  for (const [hash, target] of [
+    ['#davet=abc-1_2', '?davet=1#davet=abc-1_2'],
+    ['#sifre=abc-1_2', '?reset=1#sifre=abc-1_2'],
+    ['#sifre=abc"><b>', ''],
+    ['#access_token=abc', '']
+  ]) {
+    await page.goto('about:blank');
+    await page.goto(`/website/uygulama${hash}`).catch(() => {});
+    await expect(page).toHaveURL(url => url.origin + url.pathname === 'https://burakozcsnu.github.io/zen-wellness/' && url.search + url.hash.replace(hash, target ? hash : '!') === target);
+  }
+});

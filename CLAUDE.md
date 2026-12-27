@@ -40,7 +40,8 @@ A Turkish-language progressive web app (PWA) for fitness and karate trainers. Tr
 | `exercise-domain.js` | Exercise and workout domain logic |
 | `sw.js`, `manifest.webmanifest` | Service worker and PWA manifest |
 | `supabase/functions/send-schedule-reminders/` | Edge Function for reminders. Not deployed by CI: deploy with the Supabase CLI and `--no-verify-jwt` (see `docs/local-setup.md`) |
-| `supabase/templates/` | Turkish login emails. Not deployed by CI: copy into the Supabase dashboard (see `docs/email.md`) |
+| `supabase/functions/inbound-mail/` | Forwards mail sent to the club's domain to the owner. Not deployed by CI (see `docs/email.md`) |
+| `supabase/templates/` | Turkish login emails. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/membership/` | Members-only sign-up: applications, trainer's decision, invitation. Public sign-up stays off in Supabase. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/weekly-summary/` | Monday e-mail to clients (no health data) and its unsubscribe link. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/payments-sheet/` | Reads the trainer's Google Sheet (payments, attendance) live for one client; trainer only, stores nothing. Not deployed by CI (see `docs/payments-sheet.md`) |

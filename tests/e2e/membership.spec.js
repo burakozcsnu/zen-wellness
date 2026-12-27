@@ -117,6 +117,9 @@ test.describe('members-only sign-up', () => {
     };
     await open();
     await expect(page.locator('#modal-new-password h2')).toHaveText('Şifrenizi Belirleyin', { timeout: 15000 });
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    await page.reload(); // used token gone from the address: still asks for the password
+    await expect(page.locator('#modal-new-password h2')).toHaveText('Şifrenizi Belirleyin', { timeout: 15000 });
     await page.locator('#new-password').fill('Yeni-Parola-456');
     await page.locator('#new-password-repeat').fill('Yeni-Parola-456');
     await page.locator('#modal-new-password button[type="submit"]').click();

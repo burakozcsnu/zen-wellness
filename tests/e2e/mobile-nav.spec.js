@@ -100,8 +100,9 @@ for (const notch of [0, 47, 59]) {
       await route.fulfill({ response, body: (await response.text()).replace(/env\(safe-area-inset-top\)/g, `${notch}px`) });
     });
     await login(page, 'admin', env.adminEmail, env.adminPassword);
-    await expect(page.locator('#app-wrapper')).toBeVisible({ timeout: 20000 });
-    await page.waitForTimeout(1200);
+    // The page lies ready behind the start screen: measure only once the login is answered and that screen has faded out.
+    await expect(page.locator('body')).toHaveClass(/portal-entered/, { timeout: 20000 });
+    await expect(page.locator('#brand-splash')).toBeHidden();
     const box = selector => page.locator(selector).boundingBox();
     const brand = await box('.mobile-brand');
     const logo = await box('.mobile-logo');

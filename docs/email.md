@@ -6,7 +6,11 @@ Keep click tracking off for the domain in Resend: rewritten links break the logi
 ## Templates
 
 The source is `supabase/templates/`. The first line of each file names the Supabase template and its subject.
-Changing a file here does **not** change the live email: copy it into the dashboard afterwards.
+Changing a file here does **not** change the live email. Upload it with the Supabase CLI from a temporary folder, not from the repository:
+
+1. Create `supabase/config.toml` there with `project_id` and only the templates to change (`[auth.email.template.recovery]` with `subject` and `content_path = "./supabase/templates/recovery.html"`; the security email is `[auth.email.notification.password_changed]`). Copy the template files next to it.
+2. Preview: run `npx supabase@2.122.1 config push --project-ref mdcvljbbnoxqsfwcjvqz --workdir <folder>` and answer `n`. Only the templates may be listed.
+3. Run it again and answer `y`. Settings that are not in the file (such as SMTP) stay as they are.
 
 | File | Supabase template | Sent when |
 |---|---|---|
@@ -15,7 +19,21 @@ Changing a file here does **not** change the live email: copy it into the dashbo
 | `recovery.html` | Reset password | "Şifremi Unuttum" |
 | `password-changed.html` | Password changed (security notification) | A password was changed |
 
+The buttons open `https://www.zensinop.live/uygulama.html#davet=…` or `#sifre=…` (`{{ .TokenHash }}`), which forwards to the app; the app exchanges the token. The link matches the sender's domain, and mail scanners that open links cannot use the token up, because the part after `#` is never sent. Release order: app, then website, then templates.
+
 Magic link and change-email templates are not used by the app and keep Supabase's default text.
+
+## Receiving
+
+The domain's MX record points to Resend. The `inbound-mail` Edge Function forwards every received mail to the owner's inbox; answering it writes to the original sender.
+
+Setup, once:
+1. Resend > API Keys: create a key with **Full access** (a sending key cannot read received mail).
+2. Resend > Webhooks: add `https://mdcvljbbnoxqsfwcjvqz.supabase.co/functions/v1/inbound-mail` with the event `email.received`, and copy its signing secret.
+3. Supabase > Edge Functions > Secrets: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `FORWARD_TO` (the inbox), `FORWARD_FROM` (a sender on the domain).
+4. `npx supabase@2.122.1 functions deploy inbound-mail --project-ref mdcvljbbnoxqsfwcjvqz --use-api --no-verify-jwt`
+
+To stop forwarding, disable the webhook in Resend.
 
 Do not put health data in any email (KVKK).
 

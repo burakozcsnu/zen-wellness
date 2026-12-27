@@ -6,7 +6,6 @@
     <meta name="robots" content="noindex">
     <title>Uygulama açılıyor · Zen Wellness Club</title>
     <!-- E-mails link here, to the sender's own domain; mail filters distrust links that lead somewhere else. -->
-    <script>location.replace('https://burakozcsnu.github.io/zen-wellness/');</script>
     <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -16,5 +15,12 @@
             <a class="cta" href="https://burakozcsnu.github.io/zen-wellness/">Uygulamayı aç</a>
         </section>
     </main>
+    <script>
+        // #davet=… (invitation) and #sifre=… (new password) carry a one-time token. It stays behind the #, so it is never sent to a web server.
+        var app = document.querySelector('.cta');
+        var kind = (location.hash.match(/^#(davet|sifre)=[\w-]+$/) || [])[1];
+        if (kind) app.href += (kind === 'davet' ? '?davet=1' : '?reset=1') + location.hash;
+        location.replace(app.href);
+    </script>
 </body>
 </html>

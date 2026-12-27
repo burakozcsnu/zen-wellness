@@ -135,7 +135,7 @@ test.describe('sign up and password reset', () => {
     await expect(page.locator('#auth-name')).toHaveValue('Yeni Aday'); // nothing has to be typed again
     await page.locator('#auth-phone').fill('0532 111 11 11');
     await page.getByRole('button', { name: 'Başvuruyu Gönder' }).click();
-    await expect(page.locator('#auth-error')).toContainText('Başvurunuz alındı');
+    await expect(page.locator('#auth-error')).toContainText(/Başvurunuz alındı.*Gereksiz \(spam\) klasörüne/);
     expect(sent).toEqual({ islem: 'basvur', ad_soyad: 'Yeni Aday', email: 'yeni.aday@example.com', telefon: '0532 111 11 11', website: '' });
     await expect(page.locator('#modal-auth h2')).toHaveText('Giriş');
     await expect(page.locator('#auth-password')).toBeVisible();
@@ -154,7 +154,7 @@ test.describe('sign up and password reset', () => {
     expect(sent).toBeUndefined(); // nothing was requested without an address
     await page.locator('#auth-email').fill(env.clientEmail);
     await page.locator('#auth-reset-button').click();
-    await expect(page.locator('#auth-error')).toContainText('gönderildi', { timeout: 10000 });
+    await expect(page.locator('#auth-error')).toContainText(/gönderildi.*Gereksiz \(spam\) klasörüne/, { timeout: 10000 });
     expect(sent.email).toBe(env.clientEmail);
   });
 
@@ -234,6 +234,26 @@ test.describe('new password from the e-mail link', () => {
     await page.locator('#modal-auth button[type="submit"]').click();
     await expect(page.locator('body')).toHaveClass(/member-portal-active/, { timeout: 15000 });
     expect(problems).toEqual([]);
+  });
+
+  // The address uygulama.html forwards to (website.spec.js); the token is the {{ .TokenHash }} of the e-mail template.
+  test('the link of the e-mail template opens the form, survives a reload and works only once', async ({ page, problems }) => {
+    const { hashed_token } = await adminApi('POST', 'generate_link', { type: 'recovery', email: user.email });
+    await page.goto(`/?reset=1#sifre=${hashed_token}`);
+    await expect(page.locator('#modal-new-password')).toBeVisible({ timeout: 15000 });
+    await expectSignedOut(page);
+    await expect.poll(() => new URL(page.url()).hash).toBe('');
+    await page.reload();
+    await expect(page.locator('#modal-new-password')).toBeVisible({ timeout: 15000 });
+    await save(page, 'Yeni-Parola-456', 'Yeni-Parola-456');
+    await expect(page.locator('#modal-auth .auth-copy')).toHaveText('Şifreniz güncellendi. Yeni şifrenizle giriş yapın.', { timeout: 15000 });
+    expect(problems).toEqual([]);
+    expect(await signIn(user.email, 'Yeni-Parola-456')).toBeTruthy();
+
+    await page.goto('about:blank');
+    await page.goto(`/?reset=1#sifre=${hashed_token}`);
+    await expect(page.locator('#auth-error')).toHaveText('Bağlantı geçersiz veya süresi dolmuş. Şifremi Unuttum ile yeni bir bağlantı isteyin.', { timeout: 15000 });
+    await expect(page.locator('#modal-new-password')).toBeHidden();
   });
 
   test('the old password is refused as the new one, in Turkish', async ({ page }) => {
