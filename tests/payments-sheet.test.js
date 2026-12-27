@@ -13,9 +13,10 @@ test.before(async () => {
     if (url === env.SHEET_URL) return typeof sheet === 'string' ? new Response(sheet) : Response.json(sheet, { status: sheetStatus });
     if (url.includes('/auth/v1/user')) {
       const role = { 'Bearer trainer': 'admin', 'Bearer client': 'user' }[options.headers.Authorization];
-      return role ? Response.json({ app_metadata: { role }, user_metadata: { role: 'admin' } }) : new Response('{}', { status: 401 });
+      return role ? Response.json({ id: `id-${role}`, app_metadata: { role }, user_metadata: { role: 'admin' } }) : new Response('{}', { status: 401 });
     }
     if (url.endsWith('select=id,ad_soyad')) return Response.json(Object.entries(cards).map(([id, ad_soyad]) => ({ id: Number(id), ad_soyad })));
+    if (url.endsWith('select=ad_soyad,auth_user_id')) return Response.json(Object.entries(cards).map(([id, ad_soyad]) => ({ ad_soyad, auth_user_id: id === '1' ? 'id-user' : null })));
     const name = cards[url.match(/id=eq\.(\d+)$/)[1]];
     return Response.json(name === undefined ? [] : [{ ad_soyad: name }]);
   };
@@ -54,6 +55,19 @@ test('only the trainer may ask; unknown cards, people missing from the sheet and
   for (const id of ['1', null, 1.5]) assert.equal((await ask(id)).status, 400);
   sheet = '<html>sign in</html>';
   assert.equal((await ask(1)).status, 502);
+});
+
+test('a client gets only their own two numbers, and nothing when the name is not theirs alone', async () => {
+  const own = who => ask(null, who, { kendi: true, uye: 2 });
+  assert.deepEqual(await own('Bearer client'), { status: 200, body: { durum: 'tamam', paket: 12, kalan: 10 } });
+  for (const who of ['Bearer wrong', null]) assert.equal((await own(who)).status, 403);
+  assert.deepEqual((await own('Bearer trainer')).body, { durum: 'bulunamadi' }); // no card of their own
+  cards[2] = 'ışıl ince'; // renamed to somebody else's name
+  assert.deepEqual((await own('Bearer client')).body, { durum: 'bulunamadi' });
+  cards[2] = 'Kartı Var';
+  for (const left of ['', '?']) { sheet.ogrenciler[2][5] = left; assert.deepEqual((await own('Bearer client')).body, { durum: 'bulunamadi' }, left); }
+  sheet.ogrenciler[2][5] = '1'; sheet.ogrenciler.push([...sheet.ogrenciler[2]]);
+  assert.deepEqual((await own('Bearer client')).body, { durum: 'bulunamadi' }); // two rows with this name
 });
 
 test('the overview names only people with a card whose package is ending or who owe money, and only to the trainer', async () => {

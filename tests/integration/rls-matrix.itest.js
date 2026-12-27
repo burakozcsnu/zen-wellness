@@ -143,6 +143,20 @@ describe('RLS permissions matrix (test database)', () => {
           const own = await call(clientA, 'PATCH', table, { query: `?id=eq.${memberA}`, body: { brans: 'hack' } });
           assert.ok(own.status >= 400 || own.rows.length === 0, 'client changed a trainer-only field');
         });
+        it('a client names themselves only until the questionnaire is done, and cannot reopen it; the trainer can', async () => {
+          const query = `?id=eq.${memberA}`;
+          const [{ ad_soyad, degerlendirme_tamamlandi }] = (await call(admin, 'GET', table, { query: `${query}&select=ad_soyad,degerlendirme_tamamlandi` })).rows;
+          const save = (token, body) => call(token, 'PATCH', table, { query, body });
+          try {
+            await save(admin, { degerlendirme_tamamlandi: false });
+            assert.equal((await save(clientA, { ad_soyad: 'Kendi Adı', degerlendirme_tamamlandi: true })).rows.length, 1, 'the questionnaire could not be saved');
+            for (const body of [{ ad_soyad: 'Başkasının Adı' }, { degerlendirme_tamamlandi: false }, { ad_soyad: 'Başkasının Adı', degerlendirme_tamamlandi: false }]) {
+              assert.ok((await save(clientA, body)).status >= 400, JSON.stringify(body));
+            }
+            assert.equal((await save(clientA, { ad_soyad: 'Kendi Adı', telefon: '0532 111 11 11' })).rows.length, 1, 'other answers can no longer be saved');
+            assert.equal((await save(admin, { ad_soyad: 'Antrenörün Yazdığı' })).rows[0].ad_soyad, 'Antrenörün Yazdığı');
+          } finally { await save(admin, { ad_soyad, degerlendirme_tamamlandi, telefon: null }); }
+        });
         return;
       }
 

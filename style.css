@@ -969,6 +969,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .member-portal-muted { color: var(--text-dim); }
 .member-today { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
 .member-today-card { display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem; background: var(--surface-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-md); }
+.member-today-card[hidden] { display: none; }
 .member-today-card h2 { margin: 0; color: var(--text-dim); font-size: 0.85rem; font-weight: 600; }
 .member-today-card p { margin: 0; }
 .member-today-card button { margin-top: auto; }

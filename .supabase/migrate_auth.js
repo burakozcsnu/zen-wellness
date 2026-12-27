@@ -552,6 +552,13 @@ async function migrate() {
            AND (to_jsonb(NEW) - member_editable) IS DISTINCT FROM (to_jsonb(OLD) - member_editable) THEN
           RAISE EXCEPTION 'Clients may only update their questionnaire fields' USING ERRCODE = '42501';
         END IF;
+        -- The payments sheet is matched by name, so after the questionnaire only the trainer changes it (or reopens the questionnaire).
+        IF current_user = 'authenticated'
+           AND COALESCE(auth.jwt() -> 'app_metadata' ->> 'role', '') <> 'admin'
+           AND OLD.degerlendirme_tamamlandi
+           AND (NEW.ad_soyad IS DISTINCT FROM OLD.ad_soyad OR NEW.degerlendirme_tamamlandi IS NOT TRUE) THEN
+          RAISE EXCEPTION 'Only the trainer may change the name after the questionnaire' USING ERRCODE = '42501';
+        END IF;
         RETURN NEW;
       END;
       $$;

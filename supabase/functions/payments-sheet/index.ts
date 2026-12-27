@@ -1,4 +1,4 @@
-// The trainer's Google Sheet is the master for payments and attendance. This reads it live, for one client card or as a short overview of all cards, and never writes to it.
+// The trainer's Google Sheet is the master for payments and attendance. This reads it live, for one client card, as a short overview of all cards, or a client's own remaining sessions, and never writes to it.
 // Nothing is stored: rows of people without a card are dropped here. SHEET_URL is the Apps Script address (docs/payments-sheet.md), a secret.
 const env = (name: string) => {
     const value = Deno.env.get(name);
@@ -46,14 +46,29 @@ const overview = async () => {
     return reply(200, { durum: 'tamam', kisiler });
 };
 
+// A client's own package: two numbers, no prices or dates. Clients can edit the name on their card, so a name that
+// is on a second card, or on two rows of the sheet, gets no answer instead of somebody else's numbers.
+const ownPackage = async (userId: string) => {
+    const [sheet, answer] = await Promise.all([readSheet(), call('/rest/v1/uyeler?select=ad_soyad,auth_user_id')]);
+    if (!answer.ok) throw new Error(`uyeler: HTTP ${answer.status}`);
+    const cards: any[] = await answer.json();
+    const name = nameKey(cards.find(card => card.auth_user_id === userId)?.ad_soyad);
+    const rows = table(sheet.ogrenciler, PACKAGE).filter(row => name && nameKey(row[0]) === name);
+    if (rows.length !== 1 || cards.filter(card => nameKey(card.ad_soyad) === name).length !== 1) return reply(200, { durum: 'bulunamadi' });
+    const [paket, kalan] = [rows[0][1], rows[0][3]].map(cell => cell === '' ? NaN : Number(cell.replace(',', '.')));
+    return reply(200, paket > 0 && Number.isFinite(kalan) ? { durum: 'tamam', paket, kalan } : { durum: 'bulunamadi' });
+};
+
 Deno.serve(async request => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method !== 'POST') return reply(405, { error: 'Geçersiz istek.' });
     try {
         const authorization = request.headers.get('authorization');
         const user = authorization && await call('/auth/v1/user', { Authorization: authorization });
-        if (!user || !user.ok || (await user.json()).app_metadata?.role !== 'admin') return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
+        const person = user && user.ok ? await user.json() : null;
         const body = await request.json().catch(() => null);
+        if (person?.id && body?.kendi === true) return sheetUrl ? await ownPackage(person.id) : reply(200, { durum: 'bagli_degil' });
+        if (person?.app_metadata?.role !== 'admin') return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
         const id = body?.uye;
         if (body?.ozet === true) return sheetUrl ? await overview() : reply(200, { durum: 'bagli_degil' });
         if (!Number.isSafeInteger(id)) return reply(400, { error: 'Geçersiz istek.' });

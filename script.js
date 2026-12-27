@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.149';
+    const APP_VERSION = '1.3.150';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -296,8 +296,8 @@
         // Logged sets are personal data: nothing of the last user stays in memory for the next one.
         state.workoutSessions = [];
         state.attendance = [];
-        todayReplies = sheetOverview = null;
-        sheetOverviewAt = 0;
+        todayReplies = sheetOverview = ownPackage = null;
+        sheetOverviewAt = ownPackageAt = 0;
         state.sessionSteps = [];
         state.activeWorkoutSession = null;
         savedStepIds.clear();
@@ -901,6 +901,7 @@
                     ${todayCard('Antrenman', workoutCard())}
                     ${todayCard('Beslenme', nutritionCard())}
                     ${todayCard('Bu hafta', progressCard())}
+                    <article class="member-today-card" id="member-package" hidden></article>
                 </div>
                 ${askFirst ? '' : reminderCard}
                 <div class="member-portal-notification">
@@ -1029,6 +1030,27 @@
         renderMemberSession(); // an open session screen follows the new data (a queue flush reloads the portal)
     };
 
+    // The client's remaining sessions come live from the trainer's sheet: in memory only, and no card when there is no clear answer.
+    let ownPackage = null, ownPackageAt = 0;
+    const renderOwnPackage = () => {
+        const card = document.getElementById('member-package');
+        if (!card) return;
+        card.hidden = ownPackage?.durum !== 'tamam';
+        if (card.hidden) return;
+        const number = value => window.TrainerProExerciseDomain.formatNumber(value);
+        const { paket, kalan } = ownPackage;
+        card.innerHTML = `<h2>Paketim</h2>
+            <strong class="member-today-main">${kalan > 0 ? `${number(kalan)} seans kaldı` : 'Paketiniz tamamlandı'}</strong>
+            <span class="member-portal-muted">${number(paket)} seanslık paket</span>`;
+    };
+    const loadOwnPackage = async (userId) => {
+        if (!navigator.onLine || Date.now() - ownPackageAt < 5 * 60000) return;
+        ownPackageAt = Date.now();
+        const answer = await functionRequest('payments-sheet', { kendi: true }).catch(error => console.warn('Paket bilgisi okunamadı:', error));
+        if (currentUserId !== userId) return; // logged out meanwhile
+        ownPackage = answer || null;
+        renderOwnPackage();
+    };
     // Renders the portal with this user's unsent changes laid over the data; the data itself stays as loaded.
     const showMemberPortal = (data, userId) => {
         memberPortalData = data;
@@ -1043,6 +1065,7 @@
             workoutSessions: lay(data.workoutSessions || [], 'workout_sessions'),
             sessionSteps: lay(data.sessionSteps || [], 'workout_session_steps')
         });
+        renderOwnPackage();
     };
     // A queued change shows at once from the data in hand; a sent one reloads from the server.
     const reloadMemberPortal = (queued) => (queued && memberPortalData
@@ -1677,6 +1700,7 @@
                 pushEnabled: (pushResult.data || []).length > 0
             };
             showMemberPortal(portal, userId);
+            loadOwnPackage(userId);
             // No device copy before the KVKK questionnaire is completed: the cached portal has no questionnaire.
             if (member.degerlendirme_tamamlandi) {
                 try {
