@@ -58,6 +58,8 @@ test('Bugün: today\'s session and answer from the database, ending packages and
 });
 
 test('trainer push: the first tap asks for the permission, the device is registered by itself, and forgotten at logout', async ({ page, problems }, testInfo) => {
+  // Answered here: a slow real answer that arrives after the logout below is a 403, and is not what this test is about.
+  await page.route('**/functions/v1/payments-sheet', route => route.fulfill({ json: { durum: 'bagli_degil' } }));
   const admin = await signIn(env.adminEmail, env.adminPassword);
   const endpoint = `https://push.example/${testInfo.project.name}-${Date.now()}`, path = `admin_push_subscriptions?select=endpoint&endpoint=eq.${encodeURIComponent(endpoint)}`;
   const registered = async () => (await rest(admin, 'GET', path)).length;

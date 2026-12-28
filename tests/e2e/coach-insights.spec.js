@@ -142,6 +142,34 @@ test.describe('coach insights', () => {
     expect([created.rpe, created.tempo, created.rest_seconds]).toEqual([8, '3010', 90]);
   });
 
+  test('a template opens with the sets of the last workout made from it; other exercises come from the last workout that has them', async ({ page }) => {
+    const id = stamp + 200, plank = `E2E Plank ${stamp}`, fresh = `E2E Yeni ${stamp}`, title = `E2E Şablon ${stamp}`;
+    const rows = [1, 2, 3].map(set_no => ({ ad: plank, set_no, weight: '', vucut: true, reps: '20', sure: '45', tip: 'Normal', tempo: 'Moderate', rest_seconds: 60, rpe: 5 }));
+    await rest(admin, 'POST', 'antrenmanlar', { id, member_id: memberId, tarih: ymd(-10), sablon: title, setler: JSON.stringify(rows), rpe: 5, tempo: 'Moderate', rest_seconds: 60 });
+    await rest(admin, 'POST', 'programlar', { id, program_adi: title, detaylar: JSON.stringify([plank, names.bench, fresh].map(ad => ({ ad }))) });
+    try {
+      await openClient(page);
+      await page.locator('#btn-tab-workouts').click();
+      await page.getByRole('button', { name: /Yeni Antrenman/ }).click();
+      await page.locator('#form-template-loader').selectOption({ label: title });
+      const block = name => page.locator('.set-row-wrapper').nth([plank, names.bench, fresh].indexOf(name));
+      await expect(page.locator('.set-row-wrapper')).toHaveCount(3);
+      await expect(block(plank).locator('.s-bodyweight')).toBeChecked();
+      await expect(block(plank).locator('.single-set-row')).toHaveCount(3);
+      await expect(block(plank).locator('.s-reps').nth(2)).toHaveValue('20');
+      await expect(block(plank).locator('.s-sure').nth(2)).toHaveValue('45');
+      await expect(block(names.bench).locator('.s-weight')).toHaveValue('80');
+      await expect(block(fresh).locator('.single-set-row')).toHaveCount(1);
+      await expect(block(fresh).locator('.s-reps')).toHaveValue('');
+      await expect(page.locator('#w-tempo')).toHaveValue('Moderate');
+      await expect(page.locator('#w-rest')).toHaveValue('60');
+      expect(await rest(admin, 'GET', `antrenmanlar?select=id&member_id=eq.${memberId}&sablon=eq.${encodeURIComponent(title)}`)).toHaveLength(1); // nothing saved yet
+    } finally {
+      await rest(admin, 'DELETE', `programlar?id=eq.${id}`);
+      await rest(admin, 'DELETE', `antrenmanlar?id=eq.${id}`);
+    }
+  });
+
   test('a client login shows no coach card', async ({ page }) => {
     page.on('dialog', dialog => dialog.accept());
     await login(page, 'user', env.clientEmail, env.clientPassword);

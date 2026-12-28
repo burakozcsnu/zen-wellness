@@ -979,6 +979,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .member-progress details { border-top: 1px solid var(--border); }
 .member-progress summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 48px; cursor: pointer; overflow-wrap: anywhere; }
 .member-progress summary b { flex: none; font-variant-numeric: tabular-nums; }
+.member-measurement-grid { padding: 0.25rem 0 0.75rem; }
 .member-progress-chart { position: relative; height: 180px; }
 .member-progress ul { margin: 0.5rem 0 0.75rem; padding: 0; list-style: none; }
 .member-progress li { display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }

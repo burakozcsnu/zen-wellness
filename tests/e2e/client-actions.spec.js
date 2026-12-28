@@ -141,6 +141,46 @@ test.describe('client portal actions', () => {
     expect(problems).toEqual([]);
   });
 
+  test('Ölçümler shows every value of every measurement with its change; only current workouts can be started', async ({ page, problems }) => {
+    const day = ago => new Date(Date.now() - ago * 864e5).toLocaleDateString('en-CA');
+    const stamp = Date.now();
+    const name = `E2E Eski ${stamp}`;
+    const setler = JSON.stringify([{ ad: 'E2E Squat', set_no: 1, weight: '60', reps: '8', sure: '', rest_seconds: 30 }]);
+    for (const [table, rows] of [
+      // Tomorrow's date keeps these on top of anything other specs left; the one between them has no waist.
+      ['olcumler', [{ id: stamp, tarih: day(1), weight: 82, fat: 20, waist: 90, l_kalf: 38 }, { id: stamp + 1, tarih: day(0), weight: 81, fat: null, waist: null, l_kalf: null }, { id: stamp + 2, tarih: day(-1), weight: 80.5, fat: 19, waist: 88, l_kalf: 38 }]],
+      ['antrenmanlar', [{ id: stamp + 3, tarih: day(1), sablon: name, setler }, { id: stamp + 4, tarih: day(1), sablon: `${name} yarım`, setler }]],
+      ['workout_sessions', [{ id: stamp + 5, source: 'trainer_pro', started_at: new Date().toISOString(), status: 'active', activity_type: 'traditional_strength', metadata: { workoutId: stamp + 4 } }]]
+    ]) for (const row of rows) {
+      await rest(admin, 'POST', table, { member_id: memberId, ...row });
+      created.push([table, row.id]);
+    }
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-portal-tab="workouts"]').click();
+    const row = title => page.locator('.member-portal-list li').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title}$`) }) }).filter({ hasNot: page.locator('small') });
+    await expect(row('E2E Antrenman').getByRole('button')).toHaveText('Antrenmanı Başlat');
+    await expect(row(`${name} yarım`).getByRole('button')).toHaveText('Devam Et');
+    await expect(row(name)).toBeVisible();
+    await expect(row(name).getByRole('button')).toHaveCount(0);
+
+    await page.evaluate(() => window.selectMemberPortalTab('measurements'));
+    const entries = page.locator('[data-portal-section="measurements"] details');
+    await expect(entries.first().locator('summary')).toContainText('Son ölçüm');
+    const item = (entry, label) => entry.locator('.measurement-summary-item', { hasText: label });
+    await expect(item(entries.first(), 'Kilo')).toContainText('80.5 kg');
+    await expect(item(entries.first(), 'Kilo').locator('small')).toHaveText('-0.5kg');
+    await expect(item(entries.first(), 'Bel').locator('small')).toHaveText('-2cm'); // compared with the last time it was taken
+    await expect(item(entries.first(), 'Sol Kalf')).toContainText('38 cm');
+    await expect(entries.nth(1).locator('.measurement-summary-item')).toHaveCount(1); // nothing is shown for values that were not taken
+    await expect(item(entries.nth(2), 'Bel')).toBeHidden();
+    await entries.nth(2).locator('summary').click();
+    await expect(item(entries.nth(2), 'Bel')).toContainText('90 cm');
+    await expect(item(entries.first(), 'Bel')).toBeVisible(); // opening one leaves the others as they are
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
   test('Belgeler: the client uploads a document, sees it in the list and opens it; other file types are refused', async ({ page, problems }) => {
     const name = `E2E Belge ${Date.now()}`;
     const announced = [];

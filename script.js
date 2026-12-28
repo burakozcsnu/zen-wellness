@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.155';
+    const APP_VERSION = '1.3.156';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -871,10 +871,13 @@
                 ${status === 'declined' ? '<span class="member-portal-muted">Katılmayacağınızı bildirdiniz.</span>' : ''}
                 <button class="btn-secondary" type="button" onclick="window.toggleScheduleAttendance(${schedule.id}, '${date}', '${status === 'attending' ? 'declined' : 'attending'}')">${status === 'attending' ? 'Katılacağım ✓' : 'Katılacağım'}</button>`;
         };
+        const due = workouts.filter(row => String(row.tarih).slice(0, 10) <= todayDate); // plans can be entered for a later date
+        const currentWorkout = domain.lastWorkout(due.length ? due : workouts);
+        // Older workouts are history: only the one "Bugün" offers, later ones and an unfinished one can be started.
+        const canStart = workout => workout.id === currentWorkout?.id || String(workout.tarih).slice(0, 10) >= todayDate || Boolean(activeSessionFor(workout.id, workoutSessions));
         const workoutCard = () => {
             const active = sortedWorkouts.find(row => activeSessionFor(row.id, workoutSessions));
-            const due = workouts.filter(row => String(row.tarih).slice(0, 10) <= todayDate); // plans can be entered for a later date
-            const workout = active || domain.lastWorkout(due.length ? due : workouts);
+            const workout = active || currentWorkout;
             if (!workout) return '<p class="member-portal-muted">Antrenmanınız hazır olduğunda burada görünecek.</p>';
             const sets = domain.planSets(workout.setler);
             const exercises = new Set(sets.map(set => set.exerciseName)).size;
@@ -900,13 +903,6 @@
                 <button class="btn-secondary" type="button" onclick="window.selectMemberPortalTab('measurements')">Ölçümleri Gör</button>`;
         };
         const scheduleById = new Map(sortedSchedules.map(schedule => [String(schedule.id), schedule]));
-        const latest = sortedMeasurements[0];
-        const metrics = [
-            ['Kilo', latest?.weight, 'kg'],
-            ['Yağ oranı', latest?.fat, '%'],
-            ['Göğüs', latest?.chest, 'cm'],
-            ['Bel', latest?.waist, 'cm']
-        ];
         const content = document.getElementById('member-portal-content');
         if (!content) return;
         // Right after installing, the permission question comes first; a browser only allows asking on a tap.
@@ -974,24 +970,7 @@
                 <section class="member-portal-card member-portal-section" data-portal-section="measurements">
                     <h2 style="margin-bottom:1rem; color:var(--accent);">Vücut Ölçümleri & Analiz</h2>
 
-                    <div class="member-portal-grid" style="margin-bottom: 1.5rem; background:rgba(255,255,255,0.02); padding:1rem; border-radius:12px;">
-                        ${metrics.map(([label, value, unit]) => `
-                            <div><span class="member-portal-muted">${label}</span><h3>${escapePortalText(value)} ${unit}</h3></div>
-                        `).join('')}
-                    </div>
-
-                    <h3 style="margin-bottom:1rem; font-size:1rem; color:var(--primary);">Kardiyo ve Metabolizma (Son Test)</h3>
-                    ${(() => {
-                        const cardioData = sortedMeasurements.find(m => m.rhr || m.bmr || m.vo2max);
-                        if (!cardioData) return '<p class="member-portal-muted">Henüz kardiyo ve metabolizma test kaydı bulunmuyor.</p>';
-                        return `
-                        <div class="member-portal-grid" style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:12px;">
-                            <div><span class="member-portal-muted">VO2 Max</span><h3>${cardioData.vo2max || '--'}</h3></div>
-                            <div><span class="member-portal-muted">Dinlenik Nabız</span><h3>${cardioData.rhr || '--'} bpm</h3></div>
-                            <div><span class="member-portal-muted">BMR (Bazal Met.)</span><h3>${cardioData.bmr || '--'} kcal</h3></div>
-                            <div><span class="member-portal-muted">Nabız Rezervi</span><h3>${cardioData.hrr || '--'} bpm</h3></div>
-                        </div>`;
-                    })()}
+                    ${measurementHistoryMarkup(sortedMeasurements)}
                     <h3 style="margin:1.5rem 0 1rem; font-size:1rem; color:var(--primary);">⌚ Akıllı Saat Verileri</h3>
                     ${(() => {
                         // Read-only. Latest value per metric_type; shows an empty state until the Watch pilot (S1-S5) sends data.
@@ -1018,7 +997,7 @@
                             <strong>${escapePortalText(workout.sablon || 'Antrenman')}</strong><br>
                             <span class="member-portal-muted">${escapePortalText(workout.tarih)}</span>
                             ${window.TrainerProExerciseDomain.planSets(workout.setler).length
-                                ? `<br><button class="btn-secondary session-start" type="button" data-session-start="${workout.id}" onclick="window.startMemberSession(${workout.id})">${activeSessionFor(workout.id, workoutSessions) ? 'Devam Et' : 'Antrenmanı Başlat'}</button>`
+                                ? !canStart(workout) ? '' : `<br><button class="btn-secondary session-start" type="button" data-session-start="${workout.id}" onclick="window.startMemberSession(${workout.id})">${activeSessionFor(workout.id, workoutSessions) ? 'Devam Et' : 'Antrenmanı Başlat'}</button>`
                                 : '<br><span class="member-portal-muted">Bu antrenmanda egzersiz yok.</span>'}
                         </li>
                     `).join('')}</ul>` : '<p class="member-portal-muted">Henüz antrenman kaydı bulunmuyor.</p>'}
@@ -1076,6 +1055,21 @@
             <span>${[sum.minutes && `${sum.minutes} dk`, `${sum.sets} set`, sum.tonnage > 0 && `toplam ${kg(sum.tonnage)}`].filter(Boolean).join(' · ')}</span>
             ${sum.records.map(row => `<span class="member-finished-record">Yeni rekor: ${escapePortalText(row.name)} ${kg(row.weight)}</span>`).join('')}</div>`;
     };
+    // Every measurement of the client, newest first and open: all values that were taken, each with the change since it was last taken.
+    const measurementHistoryMarkup = rows => {
+        const taken = (row, field) => Number.isFinite(parseFloat(row[field.key]));
+        const entries = rows.map((row, index) => ({ row, older: rows.slice(index + 1), fields: MEASUREMENT_FIELDS.filter(field => field.key !== 'yas' && taken(row, field)) }))
+            .filter(entry => entry.fields.length);
+        if (!entries.length) return '<p class="member-portal-muted">Henüz ölçüm kaydınız yok.</p>';
+        return `<div class="member-progress">${entries.map(({ row, older, fields }, index) => `<details${index ? '' : ' open'}>
+            <summary><span>${new Date(row.tarih).toLocaleDateString('tr-TR')}${index ? '' : ' · Son ölçüm'}</span><b>${taken(row, MEASUREMENT_FIELDS[0]) ? `${escapePortalText(row.weight)} kg` : ''}</b></summary>
+            <div class="measurement-summary-grid member-measurement-grid">${fields.map(field => {
+                const delta = getMeasurementDelta(row, older.find(item => taken(item, field)), field.key);
+                return `<div class="measurement-summary-item"><span>${field.label}</span><strong>${escapePortalText(row[field.key])} ${field.unit}</strong>
+                    ${delta === null ? '' : `<small class="${getDeltaClass(delta, field.direction)}">${formatDelta(delta, field.unit)}</small>`}</div>`;
+            }).join('')}</div>
+        </details>`).join('')}</div>`;
+    };
     const progressMarkup = (workouts, sessions, steps) => {
         const d = window.TrainerProExerciseDomain;
         const day = date => new Date(`${date}T12:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: '2-digit' });
@@ -1094,7 +1088,7 @@
     const drawProgress = () => {
         progressCharts.forEach(chart => chart.destroy());
         progressCharts = [];
-        const box = document.querySelector('.member-progress details[open]');
+        const box = document.querySelector('.member-progress [data-progress][open]');
         const canvas = box?.querySelector('canvas');
         if (!canvas || !canvas.offsetParent || !memberPortalData) return; // a hidden tab has no size to draw in
         const d = window.TrainerProExerciseDomain;
@@ -1114,10 +1108,10 @@
     // "toggle" does not bubble, so it is caught on the way down. One exercise is open at a time.
     document.addEventListener('toggle', event => {
         const box = event.target;
-        if (!box.matches?.('.member-progress details')) return;
+        if (!box.matches?.('.member-progress [data-progress]')) return;
         if (box.open) {
             progressOpen = box.dataset.progress;
-            document.querySelectorAll('.member-progress details[open]').forEach(other => { if (other !== box) other.open = false; });
+            document.querySelectorAll('.member-progress [data-progress][open]').forEach(other => { if (other !== box) other.open = false; });
         } else if (progressOpen === box.dataset.progress) progressOpen = null;
         drawProgress();
     }, true);
@@ -4589,18 +4583,18 @@ window.editMeasurement = (id) => {
 
         window.openModal('modal-workout');
     };
-    // Opens the workout form filled from the client's latest workout, dated today. Nothing is saved until the trainer submits.
-    window.repeatLastWorkout = () => {
-        const last = window.TrainerProExerciseDomain.lastWorkout(state.workouts.filter(w => w.member_id == state.activeMemberId));
-        if (!last) return;
-        window.openWorkoutModal();
-        const parsed = window.safeJSONParse(last.setler, []);
-        const sets = Array.isArray(parsed) ? parsed : [];
+    const workoutSets = workout => {
+        const sets = window.safeJSONParse(workout.setler, []);
+        return Array.isArray(sets) ? sets : [];
+    };
+    const fillWorkoutDetails = workout => {
+        document.getElementById('w-rpe').value = workout?.rpe ?? '';
+        document.getElementById('w-tempo').value = workout?.tempo || '';
+        document.getElementById('w-rest').value = workout?.rest_seconds ?? '';
+    };
+    // Adds saved sets to the workout form with everything that was entered, one block per exercise.
+    const fillWorkoutSets = sets => {
         const num = window.TrainerProExerciseDomain.parseNumber;
-        document.getElementById('w-name').value = last.sablon || '';
-        document.getElementById('w-rpe').value = last.rpe ?? '';
-        document.getElementById('w-tempo').value = last.tempo || '';
-        document.getElementById('w-rest').value = last.rest_seconds ?? '';
         let wrapper = null, current = null;
         sets.forEach(set => {
             if (!wrapper || set.ad !== current) {
@@ -4615,6 +4609,15 @@ window.editMeasurement = (id) => {
             const count = set.reps === undefined && num(set.set) > 0 ? num(set.set) : 1;
             for (let i = 0; i < count; i++) window.addSingleSet(wrapper.querySelector('.sets-container'), values);
         });
+    };
+    // Opens the workout form filled from the client's latest workout, dated today. Nothing is saved until the trainer submits.
+    window.repeatLastWorkout = () => {
+        const last = window.TrainerProExerciseDomain.lastWorkout(state.workouts.filter(w => w.member_id == state.activeMemberId));
+        if (!last) return;
+        window.openWorkoutModal();
+        document.getElementById('w-name').value = last.sablon || '';
+        fillWorkoutDetails(last);
+        fillWorkoutSets(workoutSets(last));
     };
     window.addSingleSet = (container, vals = {}) => {
         const setDiv = document.createElement('div');
@@ -5380,48 +5383,17 @@ window.editMeasurement = (id) => {
         // 3. Şablon detaylarını (JSON) parse et ve her bir hareket için yeni satır oluştur
         const details = window.safeJSONParse(p.detaylar, []);
 
-        // Üyenin geçmiş antrenmanlarını performans tahmini için al
-        const myW = state.workouts.filter(w => w.member_id == state.activeMemberId).sort((a,b)=>new Date(b.tarih)-new Date(a.tarih));
-
+        // The sets come from the client's last workout made from this template, or else from the last one with that exercise.
+        const history = state.workouts.filter(w => w.member_id == state.activeMemberId).sort((a, b) => new Date(b.tarih) - new Date(a.tarih) || b.id - a.id);
+        const same = history.find(w => w.sablon === p.program_adi);
+        fillWorkoutDetails(same);
+        const filled = new Set(); // an exercise that is in the template twice gets its sets once
         details.forEach(d => {
-            // Egzersizi ekle
-            window.addSetRowToWorkout(d.ad);
-
-            // Eğer geçmişte bu hareketi yapmışsa, placeholder eklemek için DOM elementlerini bul
-            let lastWeight = '';
-            let lastReps = '';
-            let lastBodyweight = false;
-
-            for (let w of myW) {
-                const sets = window.safeJSONParse(w.setler, []);
-                const match = sets.find(s => s.ad === d.ad);
-                if (match) {
-                    lastWeight = match.weight;
-                    lastReps = match.reps;
-                    lastBodyweight = match.vucut === true;
-                    break;
-                }
-            }
-
-            if (lastWeight || lastReps) {
-                // DOM'a yeni eklenen en son wrapper'ı bul
-                const containers = document.querySelectorAll('.set-row-wrapper');
-                const lastContainer = containers[containers.length - 1];
-                if (lastContainer) {
-                    const weightInput = lastContainer.querySelector('.s-weight');
-                    const repsInput = lastContainer.querySelector('.s-reps');
-                    if (weightInput) weightInput.placeholder = lastWeight ? `Son: ${lastWeight}` : '';
-                    if (repsInput) repsInput.placeholder = lastReps ? `Son: ${lastReps}` : '';
-
-                    // Küçük bir ipucu metni de ekleyelim
-                    const hint = document.createElement('div');
-                    hint.style.fontSize = '0.7rem';
-                    hint.style.color = 'var(--accent)';
-                    hint.style.marginTop = '0.3rem';
-                    hint.innerText = `Son Performans: ${window.TrainerProExerciseDomain.formatSet(String(lastWeight ?? ''), String(lastReps ?? ''), null, lastBodyweight)}`;
-                    lastContainer.appendChild(hint);
-                }
-            }
+            const setsOf = w => w ? workoutSets(w).filter(set => set.ad === d.ad) : [];
+            const source = filled.has(d.ad) ? null : [same, ...history].find(w => setsOf(w).length);
+            filled.add(d.ad);
+            if (source) fillWorkoutSets(setsOf(source));
+            else window.addSetRowToWorkout(d.ad);
         });
     };
 
