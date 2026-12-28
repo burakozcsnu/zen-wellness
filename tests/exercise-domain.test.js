@@ -363,3 +363,10 @@ test('client progress: only logged sets count, one heaviest set per day, and a w
   assert.deepEqual(plain(d.sessionSummary(sessions[0], sessions, steps)).records, []);
   assert.equal(d.sessionSummary({ ...sessions[1], ended_at: '2026-12-09T09:00' }, sessions, steps).minutes, null);
 });
+
+test('trained days per client: finished workouts and ticked exercises, over a year change', () => {
+  assert.deepEqual(plain(d.lastSevenDays('2027-01-02')), ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
+  const days = d.trainedDaysByMember([{ member_id: 1, status: 'completed', started_at: '2026-12-30T22:30:00Z' }, { member_id: 1, status: 'active', started_at: '2026-12-29T10:00:00Z' }],
+    [{ member_id: 1, completed: true, completion_date: '2026-12-31' }, { member_id: 2, completed: false, completion_date: '2026-12-31' }, { member_id: '3', completed: true, completion_date: '2026-12-28' }]);
+  assert.deepEqual([...days].map(([id, set]) => [id, [...set]]), [['1', ['2026-12-31']], ['3', ['2026-12-28']]]); // 01:30 in Istanbul is already the 31st
+});

@@ -10,6 +10,7 @@ test('Bugün: today\'s session and answer from the database, ending packages and
   try {
     await rest(admin, 'POST', 'weekly_program_schedule', { id: stamp, member_id: id, day_of_week: now.getDay() || 7, start_time: '12:00', end_time: '13:00', branch: 'Yoga' });
     await rest(admin, 'POST', 'schedule_attendance', { id: stamp, member_id: id, schedule_id: stamp, occurrence_date: today, status: 'declined' });
+    await rest(admin, 'POST', 'workout_sessions', { id: stamp, member_id: id, source: 'trainer_pro', activity_type: 'traditional_strength', status: 'completed', started_at: now.toISOString(), ended_at: now.toISOString() });
     const asked = [];
     let answer = { status: 200, json: { durum: 'tamam', kisiler: [{ uye: id, kalan: '1', borc: '<b>500 ₺</b>' }, { uye: -1, kalan: '0', borc: null }] } };
     await page.route('**/functions/v1/payments-sheet', route => { asked.push(route.request().postDataJSON()); return route.fulfill(answer); });
@@ -19,6 +20,10 @@ test('Bugün: today\'s session and answer from the database, ending packages and
     await expect(session).toContainText('12:00', { timeout: 20000 });
     await expect(session).toContainText('Yoga');
     await expect(session.locator('.trainer-today-answer')).toHaveText('Gelmeyecek', { timeout: 20000 });
+    const week = page.locator('.member-card', { hasText: name }).locator('.member-week-days');
+    await expect(week).toHaveAttribute('aria-label', 'Son 7 günde 1 gün antrenman', { timeout: 20000 });
+    await expect(week.locator('i')).toHaveCount(7);
+    await expect(week.locator('i').last()).toHaveClass('is-done');
     const summary = box.locator('summary');
     await expect(summary).toHaveText('1 paket bitmek üzere · 1 kişinin borcu var'); // the person without a card is left out
     await expect(box.getByText('Kalan seans: 1')).toBeHidden(); // names and amounts only after a tap

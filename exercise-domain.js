@@ -307,6 +307,20 @@
         return (byDate || byId) > 0 ? row : best;
     }, null);
 
+    // The seven days up to today, and per client the days with a finished workout or a ticked exercise.
+    const lastSevenDays = (today = localDate(new Date())) => Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    const trainedDaysByMember = (sessions, completions) => {
+        const result = new Map();
+        const add = (member, date) => {
+            const key = String(member);
+            if (!result.has(key)) result.set(key, new Set());
+            result.get(key).add(date);
+        };
+        (sessions || []).filter(row => row.status === 'completed').forEach(row => add(row.member_id, localDate(row.started_at)));
+        (completions || []).filter(row => row.completed).forEach(row => add(row.member_id, String(row.completion_date).slice(0, 10)));
+        return result;
+    };
+
     // What the client's "Bugün" screen shows: the next weekly session, the days trained this week and the weight trend.
     const todaySummary = ({ schedules, sessions, completions, measurements }, now = new Date()) => {
         const today = localDate(now);
@@ -370,5 +384,5 @@
     };
 
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, heaviestPerDay, sessionSummary, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
+        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, heaviestPerDay, sessionSummary, weeklyVolume, adherence, lastWorkout, lastSevenDays, trainedDaysByMember, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
 })();

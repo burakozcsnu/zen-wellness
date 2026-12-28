@@ -139,7 +139,7 @@ test.describe('visible errors', () => {
 test.describe('version tag', () => {
   test('shows the real app version', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#version-tag')).toHaveText('v1.3.153 - Zen Wellness Club');
+    await expect(page.locator('#version-tag')).toHaveText('v1.3.154 - Zen Wellness Club');
   });
 });
 

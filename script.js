@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.153';
+    const APP_VERSION = '1.3.154';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -296,7 +296,7 @@
         // Logged sets are personal data: nothing of the last user stays in memory for the next one.
         state.workoutSessions = [];
         state.attendance = [];
-        todayReplies = sheetOverview = ownPackage = progressOpen = finishedSessionId = null;
+        todayReplies = trainedDays = sheetOverview = ownPackage = progressOpen = finishedSessionId = null;
         sheetOverviewAt = ownPackageAt = 0;
         state.sessionSteps = [];
         state.activeWorkoutSession = null;
@@ -3244,13 +3244,39 @@
             ${sheetOverview?.error ? `<p>${escapeHtml(sheetOverview.error)}</p>` : ''}`;
     }
 
+    // Seven small marks on each client's card: the days they trained. Empty while unknown, so a failed read never looks like "did nothing".
+    let trainedDays = null; // Map of client id -> Set of dates
+    function weekMarkup(id) {
+        if (!trainedDays) return '';
+        const mine = trainedDays.get(String(id)) || new Set();
+        const days = window.TrainerProExerciseDomain.lastSevenDays();
+        const count = days.filter(day => mine.has(day)).length;
+        return `<span class="member-week-days" role="img" aria-label="Son 7 günde ${count} gün antrenman">${days.map(day =>
+            `<i${mine.has(day) ? ' class="is-done"' : ''}>${new Date(`${day}T12:00`).toLocaleDateString('tr-TR', { weekday: 'short' })}</i>`).join('')}</span>`;
+    }
+    async function loadTrainedDays(userId) {
+        const days = window.TrainerProExerciseDomain.lastSevenDays();
+        const [sessions, completions] = await Promise.all([
+            supabase.from('workout_sessions').select('member_id,started_at,status').eq('status', 'completed').gte('started_at', new Date(`${days[0]}T00:00`).toISOString()),
+            dataService.fetchAll('workout_completions', 1000, { completion_date: days }, 4, 'member_id,completion_date,completed').then(data => ({ data, error: null }), error => ({ data: null, error }))
+        ]);
+        if (currentUserId !== userId) return; // logged out meanwhile
+        const error = sessions.error || completions.error;
+        if (error) return handleError(error, 'Trained days'); // the marks of the last good read stay
+        trainedDays = window.TrainerProExerciseDomain.trainedDaysByMember(sessions.data, completions.data);
+        document.querySelectorAll('[data-week]').forEach(box => { box.innerHTML = weekMarkup(box.dataset.week); });
+    }
+
     async function loadTrainerToday() {
         const userId = currentUserId;
         if (!navigator.onLine || !userId) return renderTrainerToday();
         const date = window.TrainerProDataService.localDate();
         // The sheet is slow to answer and changes rarely: at most once in five minutes.
         const sheetDue = Date.now() - sheetOverviewAt > 5 * 60000;
-        if (sheetDue) sheetOverviewAt = Date.now();
+        if (sheetDue) {
+            sheetOverviewAt = Date.now();
+            loadTrainedDays(userId).catch(error => handleError(error, 'Trained days'));
+        }
         const [{ data, error }] = await Promise.all([
             supabase.from('schedule_attendance').select('schedule_id,status').eq('occurrence_date', date),
             sheetDue && functionRequest('payments-sheet', { ozet: true }).catch(failure => {
@@ -3355,6 +3381,7 @@
                 <h3>${escapeHtml(m.ad_soyad)}</h3>
                 <p class="member-branch">${escapeHtml(m.brans || 'Branş belirtilmemiş')}</p>
                 <p class="member-schedule-summary">${escapePortalText(scheduleText)}</p>
+                <div class="member-week" data-week="${m.id}">${weekMarkup(m.id)}</div>
                 <div class="card-actions">
                     <button class="btn-edit" onclick="event.stopPropagation(); window.editMember(${m.id})">Düzenle</button>
                     <button class="btn-delete" onclick="event.stopPropagation(); window.deleteMember(${m.id})">Sil</button>

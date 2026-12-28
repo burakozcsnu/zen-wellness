@@ -94,6 +94,9 @@ a.profile-edit-btn { display: inline-flex; align-items: center; justify-content:
 .photo-controls label:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
 .photo-controls input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .photo-controls .btn-secondary { min-height: 44px; }
+.member-week-days { display: flex; gap: 0.3rem; margin-top: 0.75rem; }
+.member-week-days i { flex: 1; max-width: 2.6rem; padding: 0.25rem 0; border: 1px solid var(--border); border-radius: 6px; color: var(--text-dim); font-size: 0.7rem; font-style: normal; text-align: center; }
+.member-week-days .is-done { background: rgba(46, 160, 90, 0.3); border-color: rgb(46, 160, 90); color: var(--text); font-weight: 700; }
 .member-card-arrow {
     color: var(--text-dim);
     font-size: 1.2rem;
