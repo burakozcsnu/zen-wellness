@@ -2340,6 +2340,23 @@ body .btn-filter-toggle { background: var(--surface-raised, #1b1b1b); color: var
 .session-set-actions, .session-set-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.5rem; }
 .session-set-done { margin-top: 0; }
 .session-finish { width: 100%; margin-top: 0.5rem; }
+.session-sets { gap: 0.4rem; }
+.session-set.is-open { border: 1px solid var(--primary); }
+.session-set.is-open .session-save { width: 100%; }
+.session-set.is-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 0.5rem; padding: 0.45rem 0.6rem; }
+.session-set.is-line .session-set-head { flex-direction: column; flex-wrap: nowrap; align-self: center; gap: 0; margin: 0; }
+.session-set.is-line .session-set-head span { font-size: 0.75rem; }
+.session-set.is-line .session-fields { flex-wrap: nowrap; }
+.session-set.is-line .session-field { flex: none; width: 4rem; }
+.session-set.is-line .session-field label { font-size: 0.7rem; white-space: nowrap; }
+.session-set.is-line .session-stepper button { display: none; }
+.session-set.is-line .session-set-actions { margin: 0; }
+.session-set.is-line .session-save { min-width: 48px; padding: 0; }
+.session-set.is-done { display: flex; align-items: center; gap: 0.75rem; padding: 0.3rem 0.6rem; background: rgba(46, 160, 90, 0.28); }
+.session-set.is-done .session-set-head { flex: none; margin: 0; }
+.session-set.is-done .session-set-head span { display: none; }
+.session-set.is-done .session-edit { border-color: var(--text-dim); } /* --border is too faint on the green in the light theme */
+.session-set.is-done .session-set-done { flex: 1; }
 .member-session-restbar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 1rem calc(0.6rem + env(safe-area-inset-bottom)); background: var(--surface-raised, #1b1b1b); border-top: 1px solid var(--border); font-weight: 700; }
 .member-session-restbar[hidden] { display: none; }
 .member-session-restbar > span:first-child { flex: 1; }

@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.151';
+    const APP_VERSION = '1.3.152';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -4961,7 +4961,9 @@ window.editMeasurement = (id) => {
             </div>
         </div>`;
 
-    const sessionRowMarkup = (set, step, last) => {
+    // The next set to do is open, with − and + buttons; the others take one line each. "open" changes only when the list is
+    // drawn again after a save, never on focus, so nothing moves away under a finger.
+    const sessionRowMarkup = (set, step, last, next) => {
         const d = sessionDomain();
         const i = set.stepIndex;
         const target = d.formatSet(set.targetWeight, set.targetReps, set.targetSeconds, set.bodyweight);
@@ -4976,10 +4978,11 @@ window.editMeasurement = (id) => {
             : last ? { w: last.weight, r: last.reps, s: last.durationSeconds } : { w: set.targetWeight, r: set.targetReps, s: set.targetSeconds };
         sessionUi.draft[i] = sessionUi.draft[i] || { w: num(source.w), r: num(source.r), s: num(source.s) };
         const draft = sessionUi.draft[i];
+        const open = next || sessionUi.editing.has(i);
         const second = isTimedSet(set)
             ? sessionFieldMarkup(i, 's', 'Süre (sn)', 'numeric', 'Süreyi azalt', 'Süreyi artır', draft.s)
             : sessionFieldMarkup(i, 'r', 'Tekrar', 'numeric', 'Tekrarı azalt', 'Tekrarı artır', draft.r);
-        return `<li class="session-set" data-step="${i}">${head}<div class="session-fields">${sessionFieldMarkup(i, 'w', set.bodyweight ? 'Ek ağırlık (kg)' : 'Ağırlık (kg)', 'decimal', 'Ağırlığı azalt', 'Ağırlığı artır', draft.w)}${second}</div><div class="session-set-actions"><button type="button" class="btn-primary session-save" onclick="window.saveSessionSet(${i})">Tamam</button></div></li>`;
+        return `<li class="session-set ${open ? 'is-open' : 'is-line'}" data-step="${i}">${head}<div class="session-fields">${sessionFieldMarkup(i, 'w', set.bodyweight ? 'Ek ağırlık (kg)' : 'Ağırlık (kg)', 'decimal', 'Ağırlığı azalt', 'Ağırlığı artır', draft.w)}${second}</div><div class="session-set-actions"><button type="button" class="btn-primary session-save" aria-label="Tamam" onclick="window.saveSessionSet(${i})">${open ? 'Tamam' : '✓'}</button></div></li>`;
     };
 
     const renderMemberSession = () => {
@@ -4997,11 +5000,12 @@ window.editMeasurement = (id) => {
         });
         sessionEl('member-session-title').textContent = workout.sablon || 'Antrenman';
         window.adjustSessionRest(0);
+        const next = sets.find(set => !steps.has(set.stepIndex))?.stepIndex;
         const list = sessionEl('member-session-list');
         const top = list.scrollTop;
         list.innerHTML = [...groups.values()].map(group => `
             <section class="session-exercise"><h3>${escapePortalText(group.name || 'Egzersiz')}</h3><ul class="session-sets">${group.sets.map(set =>
-                sessionRowMarkup(set, steps.get(set.stepIndex), sessionDomain().lastNumbers(state.workoutSessions, state.sessionSteps, set.exerciseName, set.setNo, session.id))).join('')}</ul></section>`).join('')
+                sessionRowMarkup(set, steps.get(set.stepIndex), sessionDomain().lastNumbers(state.workoutSessions, state.sessionSteps, set.exerciseName, set.setNo, session.id), set.stepIndex === next)).join('')}</ul></section>`).join('')
             + '<button type="button" class="btn-primary session-finish" onclick="window.finishMemberSession()">Antrenmanı Bitir</button>';
         list.scrollTop = top;
     };

@@ -71,6 +71,10 @@ test.describe('client set logging', () => {
     await expect(row).toContainText('✓ 62,5 kg × 8');
     await expect(row.getByRole('button', { name: 'Düzelt' })).toBeVisible();
     await expect(rowOf(screen, 1).getByRole('button', { name: 'Tamam' })).toBeVisible(); // the others are untouched
+    // One line per set: only the next set is open with − and +, and a later one can still be typed in and saved.
+    await expect(rowOf(screen, 1)).toHaveClass(/is-open/);
+    await expect(rowOf(screen, 2).getByRole('button', { name: 'Ağırlığı artır' })).toBeHidden();
+    expect((await rowOf(screen, 2).boundingBox()).height).toBeLessThan((await rowOf(screen, 1).boundingBox()).height * 0.6);
 
     const [session, ...extra] = await sessions();
     expect(extra).toEqual([]);
