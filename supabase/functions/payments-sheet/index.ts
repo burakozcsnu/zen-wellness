@@ -26,24 +26,38 @@ const table = (rows: string[][], headings: string[]) => {
 };
 
 const PACKAGE = ['Ad Soyad', 'Paket Seans', 'Kullanılan Seans', 'Kalan Seans', 'Toplam Ücret', 'Toplam Ödeme', 'Kalan Borç'];
+// Google now and then answers slowly or with an error page: asked again, up to 3 times within 27 seconds (the app waits 30).
 const readSheet = async () => {
-    const answer = await fetch(sheetUrl!, { signal: AbortSignal.timeout(12000) });
-    const sheet = answer.ok ? await answer.json().catch(() => null) : null; // Google answers some errors with a web page
-    if (!sheet) throw new Error(`Sheet: HTTP ${answer.status}, not the expected data`);
-    return sheet;
+    const end = Date.now() + 27000;
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            const answer = await fetch(sheetUrl!, { signal: AbortSignal.timeout(Math.min(12000, end - Date.now())) });
+            const sheet = answer.ok ? await answer.json().catch(() => null) : null; // some errors are a web page
+            if (!sheet) throw new Error(`Sheet: HTTP ${answer.status}, not the expected data`);
+            return sheet;
+        } catch (error) {
+            if (attempt === 3 || end - Date.now() < 2000) throw error;
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+    }
 };
 
 // Only what the trainer has to act on: people with a card whose package is ending (2 sessions or fewer left) or who still owe money.
+// And the days everybody with a card came ("Geldi") in the last week, for the marks on the cards.
 const overview = async () => {
     const [sheet, cards] = await Promise.all([readSheet(), call('/rest/v1/uyeler?select=id,ad_soyad')]);
     if (!cards.ok) throw new Error(`uyeler: HTTP ${cards.status}`);
     const idOf = new Map((await cards.json()).map((card: any) => [nameKey(card.ad_soyad), card.id]));
-    const kisiler = table(sheet.ogrenciler, PACKAGE).filter(row => row[0] && idOf.has(nameKey(row[0]))).map(row => ({
+    const people = table(sheet.ogrenciler, PACKAGE).filter(row => row[0] && idOf.has(nameKey(row[0])));
+    const since = new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10);
+    const visits = table(sheet.seanslar, ['Öğrenci Adı', 'Tarih', 'Durum']).filter(row => nameKey(row[2]) === 'geldi' && dateKey(row[1]) >= since);
+    const gelinen = people.map(([name]) => ({ uye: idOf.get(nameKey(name)), gunler: visits.filter(row => nameKey(row[0]) === nameKey(name)).map(row => dateKey(row[1])) }));
+    const kisiler = people.map(row => ({
         uye: idOf.get(nameKey(row[0])),
         kalan: row[3] !== '' && Number(row[3].replace(',', '.')) <= 2 ? row[3] : null,
         borc: /[1-9]/.test(row[6]) && !/^[^\d]*[-(]/.test(row[6]) ? row[6] : null // any amount above zero, however the sheet writes it
     })).filter(person => person.kalan !== null || person.borc);
-    return reply(200, { durum: 'tamam', kisiler });
+    return reply(200, { durum: 'tamam', kisiler, gelinen });
 };
 
 // A client's own package: two numbers, no prices or dates. Clients can edit the name on their card, so a name that

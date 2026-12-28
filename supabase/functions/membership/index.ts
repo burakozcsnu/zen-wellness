@@ -32,7 +32,21 @@ const db = async (path: string, options: RequestInit = {}) => {
 
 const clean = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
-const tellTrainer = async (subject: string, text: string, push: { title: string; body: string; tag: string }) => {
+type Push = { title: string; body: string; tag: string };
+const pushTrainer = async (push: Push) => {
+    const rows = await db('admin_push_subscriptions?select=endpoint,p256dh,auth');
+    await Promise.all(rows.map(async (row: any) => {
+        try {
+            await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+                JSON.stringify({ ...push, url: './' }), { timeout: 10000 });
+        } catch (error: any) {
+            if (![404, 410].includes(error?.statusCode)) return console.error('Trainer push failed: status', error?.statusCode ?? 'none'); // the other devices still get it
+            await db(`admin_push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, { method: 'DELETE' });
+        }
+    }));
+};
+
+const tellTrainer = async (subject: string, text: string, push: Push) => {
     const mail = fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
@@ -40,17 +54,8 @@ const tellTrainer = async (subject: string, text: string, push: { title: string;
             from: sender, to: trainerInbox, subject, text
         })
     }).then(response => { if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`); });
-    const pushes = db('admin_push_subscriptions?select=endpoint,p256dh,auth').then(rows => Promise.all(rows.map(async (row: any) => {
-        try {
-            await webpush.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-                JSON.stringify({ ...push, url: './' }), { timeout: 10000 });
-        } catch (error: any) {
-            if (![404, 410].includes(error?.statusCode)) throw error;
-            await db(`admin_push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, { method: 'DELETE' });
-        }
-    })));
     // What it is about is already saved and visible in the panel, so a failed message must not fail the sender.
-    for (const result of await Promise.allSettled([mail, pushes])) if (result.status === 'rejected') console.error('Trainer message failed:', String(result.reason));
+    for (const result of await Promise.allSettled([mail, pushTrainer(push)])) if (result.status === 'rejected') console.error('Trainer message failed:', String(result.reason));
 };
 
 const apply = async (body: any) => {
@@ -90,6 +95,48 @@ const documentAdded = async (body: any, authorization: string | null) => {
     if (!(Math.abs(Date.now() - added) < 15 * 60000)) return reply(404, { error: 'Belge bulunamadı.' });
     await tellTrainer('Yeni danışan belgesi', `${clean(member.ad_soyad)} yeni bir belge yükledi.\n\nGörmek için yönetici panelinde danışanın Dökümanlar sekmesini açın: ${APP}`,
         { title: 'Yeni danışan belgesi', body: 'Bir danışanınız belge yükledi.', tag: 'danisan-belgesi' });
+    return reply(200, { ok: true });
+};
+
+// A client answered a session or finished a workout: a push with the name (the owner's choice), no mail.
+// The answer is read from the database, never taken from the request. A week old at most: answers given offline arrive later.
+const clientReport = async (body: any, authorization: string | null) => {
+    const user = await caller(authorization);
+    if (!user) return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
+    if (!Number.isSafeInteger(body.id)) return reply(400, { error: 'Geçersiz istek.' });
+    const [member] = await db(`uyeler?select=id,ad_soyad&auth_user_id=eq.${user.id}`);
+    const recent = new Date(Date.now() - 7 * 86400000).toISOString();
+    const own = `member_id=eq.${member?.id}`;
+    let push: Push | undefined;
+    if (member && body.islem === 'katilim') {
+        const [answer] = await db(`schedule_attendance?select=status,occurrence_date,weekly_program_schedule(start_time)&${own}&updated_at=gte.${recent}&schedule_id=eq.${body.id}&order=updated_at.desc&limit=1`);
+        if (answer) {
+            const day = new Date(`${answer.occurrence_date}T12:00:00Z`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
+            push = {
+                title: `${clean(member.ad_soyad)} ${answer.status === 'attending' ? 'katılacak' : 'katılmayacak'}`,
+                body: `${day} ${answer.weekly_program_schedule.start_time.slice(0, 5)} seansı.`,
+                tag: `katilim-${body.id}-${answer.occurrence_date}-${answer.status}`
+            };
+        }
+    } else if (member) {
+        // Finished on the workout screen (id = session), or ticked in the list on one day (id = workout): only the last tick counts.
+        let done;
+        if (body.gun === undefined) [done] = await db(`workout_sessions?select=id&${own}&status=eq.completed&ended_at=gte.${recent}&id=eq.${body.id}`);
+        else {
+            if (!/^\d{4}-\d\d-\d\d$/.test(body.gun) || body.gun < recent.slice(0, 10)) return reply(400, { error: 'Geçersiz istek.' });
+            const [[workout], ticks] = await Promise.all([
+                db(`antrenmanlar?select=setler&${own}&id=eq.${body.id}`),
+                db(`workout_completions?select=exercise_index&${own}&completed=is.true&workout_id=eq.${body.id}&completion_date=eq.${body.gun}`)
+            ]);
+            const sets = typeof workout?.setler === 'string' ? JSON.parse(workout.setler) : workout?.setler;
+            const ticked = new Set(ticks.map((row: any) => row.exercise_index));
+            done = sets?.length && sets.every((_: unknown, index: number) => ticked.has(index));
+            if (workout && !done) return reply(200, { ok: true });
+        }
+        if (done) push = { title: 'Antrenman tamamlandı', body: `${clean(member.ad_soyad)} antrenmanını tamamladı.`, tag: `antrenman-${body.id}` };
+    }
+    if (!push) return reply(404, { error: 'Kayıt bulunamadı.' });
+    await pushTrainer(push);
     return reply(200, { ok: true });
 };
 
@@ -184,6 +231,7 @@ Deno.serve(async request => {
         const body = await request.json().catch(() => null);
         if (body?.islem === 'basvur') return await apply(body);
         if (body?.islem === 'belge') return await documentAdded(body, request.headers.get('authorization'));
+        if (['katilim', 'antrenman'].includes(body?.islem)) return await clientReport(body, request.headers.get('authorization'));
         if (!['karar', 'baglanti', 'hesap_sil'].includes(body?.islem)) return reply(400, { error: 'Geçersiz istek.' });
         if (!await isTrainer(request.headers.get('authorization'))) return reply(403, { error: 'Bu işlem için yetkiniz yok.' });
         if (body.islem === 'hesap_sil') return await removeAccount(body);

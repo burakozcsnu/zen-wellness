@@ -24,8 +24,24 @@ test('Bugün: today\'s session and answer from the database, ending packages and
     await expect(week).toHaveAttribute('aria-label', 'Son 7 günde 1 gün antrenman', { timeout: 20000 });
     await expect(week.locator('i')).toHaveCount(7);
     await expect(week.locator('i').last()).toHaveClass('is-done');
+    // In the sheet: only the days it says "Geldi" are green, not today's workout in the app.
+    const threeDaysAgo = new Date(); threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+    answer.json.gelinen = [{ uye: id, gunler: [threeDaysAgo.toLocaleDateString('en-CA')] }];
+    await page.reload();
+    await expect(week.locator('i').nth(3)).toHaveClass('is-done', { timeout: 20000 });
+    await expect(week.locator('.is-done')).toHaveCount(1);
+    // Google fails: the marks stay, from this device.
+    const good = answer;
+    answer = { status: 502, json: { error: 'Tablo şu anda okunamadı. Lütfen tekrar deneyin.' } };
+    await page.reload();
+    await expect(box).toContainText('okunamadı', { timeout: 20000 });
+    await expect(week.locator('.is-done')).toHaveCount(1);
+    expect(problems.filter(problem => !/502/.test(problem) && !/Payments overview|okunamadı/.test(problem))).toEqual([]);
+    problems.length = 0;
+    answer = good;
+    await page.reload();
     const summary = box.locator('summary');
-    await expect(summary).toHaveText('1 paket bitmek üzere · 1 kişinin borcu var'); // the person without a card is left out
+    await expect(summary).toHaveText('1 paket bitmek üzere · 1 kişinin borcu var', { timeout: 20000 }); // the person without a card is left out
     await expect(box.getByText('Kalan seans: 1')).toBeHidden(); // names and amounts only after a tap
     await summary.click();
     await expect(box.getByText('Kalan seans: 1')).toBeVisible();
@@ -39,4 +55,33 @@ test('Bugün: today\'s session and answer from the database, ending packages and
     expect([message.origin + message.pathname, message.searchParams.get('text')]).toEqual(['https://wa.me/905321111111', 'Merhaba E2E, paketinizde 1 seans kaldı. Yenilemek ister misiniz?']);
     expect(problems).toEqual([]);
   } finally { await rest(admin, 'DELETE', `uyeler?id=eq.${id}`); }
+});
+
+test('trainer push: the first tap asks for the permission, the device is registered by itself, and forgotten at logout', async ({ page, problems }, testInfo) => {
+  const admin = await signIn(env.adminEmail, env.adminPassword);
+  const endpoint = `https://push.example/${testInfo.project.name}-${Date.now()}`, path = `admin_push_subscriptions?select=endpoint&endpoint=eq.${encodeURIComponent(endpoint)}`;
+  const registered = async () => (await rest(admin, 'GET', path)).length;
+  // The browser's question and the push service are stand-ins: a test browser has neither.
+  await page.addInitScript(address => {
+    const subscription = { endpoint: address, options: {}, toJSON: () => ({ endpoint: address, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => true };
+    window.Notification = class { static get permission() { return localStorage.getItem('test_permission') || 'default'; }
+      static async requestPermission() { localStorage.setItem('test_asked', Number(localStorage.getItem('test_asked')) + 1); localStorage.setItem('test_permission', 'granted'); return 'granted'; } };
+    window.PushManager = window.PushManager || class {};
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', { configurable: true, get: () => ({ getSubscription: async () => localStorage.getItem('test_permission') ? subscription : null, subscribe: async () => subscription }) });
+  }, endpoint);
+  const asked = () => page.evaluate(() => Number(localStorage.getItem('test_asked')));
+  try {
+    await login(page, 'admin', env.adminEmail, env.adminPassword);
+    await expect(page.locator('#trainer-today h2')).toBeVisible({ timeout: 20000 });
+    expect([await asked(), await registered()]).toEqual([0, 0]); // never without a tap
+    await page.locator('#trainer-today h2').click();
+    await expect.poll(registered, { timeout: 15000 }).toBe(1);
+    await rest(admin, 'DELETE', path.replace('select=endpoint&', ''));
+    await page.reload(); // permission known: registered again without a tap or a question
+    await expect.poll(registered, { timeout: 20000 }).toBe(1);
+    expect(await asked()).toBe(1);
+    await page.evaluate(() => window.handleAdminLogout());
+    await expect.poll(registered, { timeout: 15000 }).toBe(0);
+    expect(problems).toEqual([]);
+  } finally { await rest(admin, 'DELETE', path.replace('select=endpoint&', '')); }
 });

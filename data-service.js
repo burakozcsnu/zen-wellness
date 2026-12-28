@@ -67,7 +67,7 @@
             const getOnline = () => typeof navigator === 'undefined' || navigator.onLine;
             const pendingEvent = detail => window.dispatchEvent(new CustomEvent('trainerpro-sync-queue', { detail }));
             // Messages to a client wait in the same queue but follow from a change: the user made one change, not two.
-            const isChange = item => item.table !== 'schedule_notifications';
+            const isChange = item => item.table !== 'schedule_notifications' && item.operation !== 'call';
             const countFor = (queue, userId) => queue.filter(item => item.userId === userId && isChange(item)).length;
             const isNetworkError = error => Boolean(error) && NETWORK_ERROR.test(error.message || String(error));
             const newQueueId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -106,13 +106,19 @@
                     attempts: 0
                 });
                 writeQueue(queue);
-                pendingEvent({ pending: countFor(queue, queue[queue.length - 1].userId), queued: true });
+                if (mutation.operation !== 'call') pendingEvent({ pending: countFor(queue, queue[queue.length - 1].userId), queued: true });
                 scheduleRetry();
                 return { data: null, error: null, queued: true };
             };
 
             const execute = async mutation => {
                 try {
+                    if (mutation.operation === 'call') { // an Edge Function named by `table`
+                        const { error } = await client.functions.invoke(mutation.table, { body: mutation.payload });
+                        if (error?.name === 'FunctionsFetchError') return { data: null, error: new Error('NetworkError') }; // not reached: tried again
+                        if (error) console.error('[Data service] Function refused a message:', mutation.table, error.message);
+                        return { data: null, error: null, queued: false };
+                    }
                     let query = client.from(mutation.table);
                     if (mutation.operation === 'upsert') {
                         query = query.upsert(mutation.payload, mutation.onConflict ? { onConflict: mutation.onConflict } : undefined);
@@ -291,7 +297,8 @@
                         expectedUpdatedAt: options.expectedUpdatedAt,
                         onConflict: options.onConflict
                     };
-                    if (!getOnline()) return enqueue(mutation);
+                    // A message about a change must not overtake the change itself.
+                    if (!getOnline() || (operation === 'call' && readQueue().length)) return enqueue(mutation);
                     const result = await execute(mutation);
                     if (result.error && !result.conflict && (isNetworkError(result.error) || !getOnline())) {
                         return enqueue(mutation);

@@ -5,6 +5,13 @@ const { env, signIn, rest } = require('../helpers/api');
 const today = () => new Date().toLocaleDateString('en-CA'); // same local date the app uses
 const weekday = () => new Date().getDay() || 7; // 1=Mon..7=Sun, as the app stores it
 
+// What the app asks the trainer's phone to be told; the push itself is covered by the function's own tests.
+const trainerPushes = async page => {
+  const told = [];
+  await page.route('**/functions/v1/membership', route => { told.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
+  return told;
+};
+
 test.describe('client portal actions', () => {
   test.describe.configure({ mode: 'serial' });
   let admin, memberId, workoutId, scheduleId;
@@ -40,6 +47,7 @@ test.describe('client portal actions', () => {
   });
 
   test('ticking an exercise saves it, and ticking again undoes it', async ({ page, problems }) => {
+    const told = await trainerPushes(page);
     page.on('dialog', dialog => dialog.accept());
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
@@ -58,6 +66,16 @@ test.describe('client portal actions', () => {
     await expect(squat.getByRole('button')).toHaveText('Tamamla');
     completions = await rest(admin, 'GET', `workout_completions?select=completed&member_id=eq.${memberId}&workout_id=eq.${workoutId}&exercise_index=eq.0`);
     expect(completions).toEqual([{ completed: false }]);
+
+    const gun = today(), report = { islem: 'antrenman', id: workoutId, gun };
+    await expect.poll(() => told).toEqual([report]); // the function pushes only when every exercise is ticked; unticking says nothing
+    const buttons = page.locator('.member-exercise-item', { hasText: 'E2E Antrenman' }).getByRole('button');
+    for (let index = 0, count = await buttons.count(); index < count; index++) {
+      await buttons.nth(index).click();
+      await expect(buttons.nth(index)).toHaveText('Tamamlandı ✓');
+    }
+    await expect.poll(() => told).toEqual([report, report, report]);
+    await rest(admin, 'DELETE', `workout_completions?workout_id=eq.${workoutId}`);
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
   });
 
@@ -69,6 +87,7 @@ test.describe('client portal actions', () => {
   });
 
   test('confirming and declining a session is saved for that day', async ({ page }) => {
+    const told = await trainerPushes(page);
     page.on('dialog', dialog => dialog.accept());
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
@@ -87,6 +106,7 @@ test.describe('client portal actions', () => {
     await expect(session.getByRole('button')).toHaveText('Katılmayacağım');
     rows = await rest(admin, 'GET', `schedule_attendance?select=status&member_id=eq.${memberId}&schedule_id=eq.${scheduleId}`);
     expect(rows).toEqual([{ status: 'declined' }]);
+    await expect.poll(() => told).toEqual([{ islem: 'katilim', id: scheduleId }, { islem: 'katilim', id: scheduleId }]);
   });
 
   test('Bugün: the home screen shows the workout that is due and the next session, and its buttons work', async ({ page, problems }) => {

@@ -30,6 +30,7 @@ function setup({ respond = () => ({ data: [{}], error: null }) } = {}) {
     return chain;
   };
   const client = {
+    functions: { async invoke(name, { body }) { const call = { table: name, op: 'call', payload: body, filters: [] }; calls.push(call); return respond(call); } },
     from(table) { return builder({ table, filters: [] }); },
     auth: {
       getSession: async () => ({ data: { session: userId ? { user: { id: userId } } : null } }),
@@ -435,4 +436,25 @@ test('a message to a client waits and is sent, but is not counted as a change of
   await world.service.mutate('schedule_notifications', 'insert', { id: 2 });
   assert.deepEqual(world.events.filter(e => e.type === 'trainerpro-sync-queue').map(e => e.detail.pending), [1, 1]);
   assert.equal(JSON.parse(world.context.localStorage.getItem('trainerpro_sync_queue')).length, 2);
+});
+
+test('a message to the trainer follows its change through the queue, is tried again without a connection, and never counts or fails', async () => {
+  let reply = { data: null, error: null };
+  const world = setup({ respond: call => (call.op === 'call' ? reply : { data: [{}], error: null }) });
+  await world.tick();
+  world.setOnline(false);
+  await world.service.mutate('schedule_attendance', 'upsert', { id: 1 });
+  await world.service.mutate('membership', 'call', { id: 7 });
+  assert.equal(world.service.getPendingCount('trainer'), 1);
+  world.setOnline(true);
+  await world.service.mutate('membership', 'call', { id: 8 }); // online again, but the first ones are still waiting
+  assert.equal(world.calls.length, 0);
+  reply = { data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request to the Edge Function' } };
+  await world.service.flushQueue();
+  assert.deepEqual(world.calls.map(call => call.table), ['schedule_attendance', 'membership']);
+  assert.equal(world.queue().length, 2);
+  reply = { data: null, error: { name: 'FunctionsHttpError', message: 'refused' } };
+  await world.service.flushQueue();
+  assert.deepEqual(world.calls.slice(2).map(call => call.payload.id), [7, 8]);
+  assert.deepEqual([world.queue(), world.failedList()], [[], []]);
 });

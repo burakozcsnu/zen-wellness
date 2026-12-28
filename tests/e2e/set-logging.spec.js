@@ -189,6 +189,8 @@ test.describe('client set logging', () => {
   });
 
   test('finish: completed, last time numbers next time, and an empty session is cancelled', async ({ page, problems }) => {
+    const told = [];
+    await page.route('**/functions/v1/membership', route => { told.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); });
     const screen = await begin(page);
     await rowOf(screen, 0).getByRole('button', { name: 'Ağırlığı artır' }).click();
     await rowOf(screen, 0).getByRole('button', { name: 'Tamam' }).click();
@@ -215,6 +217,7 @@ test.describe('client set logging', () => {
     await page.locator('#member-session').getByRole('button', { name: 'Antrenmanı Bitir' }).click();
     await expect(page.locator('#toast-region')).toContainText('Kayıt yapılmadı.');
     await expect.poll(async () => (await sessions()).map(s => s.status)).toEqual(['completed', 'cancelled']);
+    expect(told).toEqual([{ islem: 'antrenman', id: expect.any(Number) }]); // the finished one only
     expect(clean(problems)).toEqual([]);
   });
 

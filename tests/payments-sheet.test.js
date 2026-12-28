@@ -4,12 +4,13 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-let handler, sheet, sheetStatus;
+let handler, sheet, sheetStatus, hiccups = 0, reads = 0;
 const cards = { 1: 'IŞIL  İnce', 2: 'Kartı Var', 3: '' };
 test.before(async () => {
   const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', SHEET_URL: 'https://sheet.example/secret' };
   globalThis.Deno = { env: { get: name => env[name] }, serve: fn => { handler = fn; } };
   globalThis.fetch = async (url, options = {}) => {
+    if (url === env.SHEET_URL && ++reads && hiccups-- > 0) return hiccups % 2 ? new Response('<html>busy</html>', { status: 503 }) : Promise.reject(new Error('timeout'));
     if (url === env.SHEET_URL) return typeof sheet === 'string' ? new Response(sheet) : Response.json(sheet, { status: sheetStatus });
     if (url.includes('/auth/v1/user')) {
       const role = { 'Bearer trainer': 'admin', 'Bearer client': 'user' }[options.headers.Authorization];
@@ -23,7 +24,7 @@ test.before(async () => {
   await import(pathToFileURL(path.join(__dirname, '..', 'supabase', 'functions', 'payments-sheet', 'index.ts')));
 });
 test.beforeEach(() => {
-  sheetStatus = 200;
+  sheetStatus = 200; hiccups = reads = 0;
   sheet = {
     ogrenciler: [['Ad Soyad', 'Telefon', 'Kategori', 'Paket Seans', 'Kullanılan Seans', 'Kalan Seans', 'Toplam Ücret', 'Toplam Ödeme', 'Kalan Borç'],
       ['Eski Üye', '1', 'Yetişkin', '10', '10', '0', '1 ₺', '1 ₺', '0 ₺'], ['Işıl İnce ', '2', 'Yetişkin', '12', '14', '10', '18,000.00 ₺', '18,000.00 ₺', '18,000.00 ₺']],
@@ -79,9 +80,26 @@ test('the overview names only people with a card whose package is ending or who 
     ['10', '-1,500.00 ₺', null], ['', '0', null], ['?', '₺0,00', null]
   ]) {
     person(left, debt);
-    assert.deepEqual((await overview()).body, { durum: 'tamam', kisiler: expected ? [{ uye: 1, ...expected }] : [] }, `${left} / ${debt}`);
+    assert.deepEqual((await overview()).body, { durum: 'tamam', kisiler: expected ? [{ uye: 1, ...expected }] : [], gelinen: [{ uye: 1, gunler: [] }] }, `${left} / ${debt}`);
   }
   for (const who of ['Bearer client', 'Bearer wrong', null]) assert.equal((await ask(null, who, { ozet: true })).status, 403);
   sheet = '<html>sign in</html>';
   assert.equal((await overview()).status, 502);
+});
+
+test('the overview gives the days people with a card came: only "Geldi", only the last week, nobody without a card', async () => {
+  const day = ago => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+  const written = (ago, padded = true) => day(ago).split('-').reverse().map(part => padded ? part : String(Number(part))).join('.');
+  sheet.seanslar = [['Tarih', 'Öğrenci Adı', 'Durum', 'Notlar'], [written(1), 'Işıl İnce', 'Geldi'], [written(3, false), 'IŞIL  ince', 'geldi '], [written(2), 'Işıl İnce', 'İptal'],
+    [written(4), 'Işıl İnce', 'Mazeretli İptal'], [written(30), 'Işıl İnce', 'Geldi'], [written(1), 'Eski Üye', 'Geldi'], ['', 'Işıl İnce', 'Geldi']];
+  assert.deepEqual((await ask(null, 'Bearer trainer', { ozet: true })).body.gelinen, [{ uye: 1, gunler: [day(1), day(3)] }]);
+});
+
+test('a slow or broken answer from Google is asked again, three times at most', async () => {
+  hiccups = 2;
+  assert.equal((await ask(1)).status, 200);
+  assert.equal(reads, 3);
+  hiccups = 9; reads = 0;
+  assert.equal((await ask(1)).status, 502);
+  assert.equal(reads, 3);
 });

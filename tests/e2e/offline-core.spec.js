@@ -424,7 +424,7 @@ test.describe('offline core (client portal)', () => {
     await expect(squat.getByRole('button')).toHaveText('Tamamla', { timeout: 3000 });
     await expect(page.locator('#sync-pending-button')).toHaveText('2');
     const queue = await page.evaluate(() => JSON.parse(localStorage.getItem('trainerpro_sync_queue')));
-    expect(queue.map(item => item.payload.completed)).toEqual([true, false]);
+    expect(queue.filter(item => item.table === 'workout_completions').map(item => item.payload.completed)).toEqual([true, false]);
 
     requested.length = 0;
     await context.setOffline(false);
@@ -440,6 +440,11 @@ test.describe('offline core (client portal)', () => {
     await start(page);
     await page.locator('[data-portal-tab="schedule"]').click();
     const session = page.locator('.member-calendar-session', { hasText: '09:30' });
+    const told = []; // the trainer's phone is told after the answer itself has arrived
+    await page.route('**/functions/v1/membership', async route => {
+      told.push([route.request().postDataJSON(), (await rest(admin, 'GET', `schedule_attendance?select=status&member_id=eq.${memberId}&schedule_id=eq.${scheduleId}`)).map(row => row.status)]);
+      return route.fulfill({ json: { ok: true } });
+    });
     await expect(session.getByRole('button')).toHaveText('Katılacağım');
     await context.setOffline(true);
     await session.getByRole('button').click();
@@ -448,6 +453,7 @@ test.describe('offline core (client portal)', () => {
     await context.setOffline(false);
     await expect.poll(() => queueLength(page), { timeout: 20000 }).toBe(0);
     await expect.poll(async () => (await rest(admin, 'GET', `schedule_attendance?select=status&member_id=eq.${memberId}&schedule_id=eq.${scheduleId}`)).map(row => row.status), { timeout: 15000 }).toEqual(['attending']);
+    await expect.poll(() => told).toEqual([[{ islem: 'katilim', id: scheduleId }, ['attending']]]);
     await expect(session.getByRole('button')).toHaveText('Katılacağım ✓');
   });
 
@@ -461,7 +467,7 @@ test.describe('offline core (client portal)', () => {
     await context.setOffline(true);
     await row.getByRole('button').click();
     await expect(row.getByRole('button')).toHaveText('Tamamlandı ✓', { timeout: 10000 });
-    expect(await queuedOwners(page)).toEqual([userId]);
+    expect(await queuedOwners(page)).toEqual([userId, userId]); // the tick and the message to the trainer
     await expect(page.locator('#sync-pending-button')).toHaveText('1');
 
     await context.setOffline(false);

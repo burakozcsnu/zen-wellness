@@ -2,6 +2,7 @@
 
 The sheet "ÜYE DATABASE" is the master. The app only reads it: the trainer opens a client, tab **Ödemeler**, and the `payments-sheet`
 function fetches the sheet at that moment (again every minute while the tab is open). Nothing is stored in the database and nothing is written to the sheet.
+The days clients came ("Geldi", last week, no names or amounts) mark their cards and stay on the trainer's device until logout, so they show even when Google does not answer. A slow or failed answer is asked again up to 3 times, then every minute.
 Clients see only their own remaining sessions and package size on **Bugün** (no prices, payments or dates), and only when their name is on one card and one row of the sheet. A row belongs to a client when **Ad Soyad** in the sheet equals the name on the client card (capitals and extra spaces do not matter); everybody else is ignored.
 
 ## Connect the sheet (once, by its owner)

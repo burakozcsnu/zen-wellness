@@ -139,7 +139,7 @@ test.describe('visible errors', () => {
 test.describe('version tag', () => {
   test('shows the real app version', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#version-tag')).toHaveText('v1.3.154 - Zen Wellness Club');
+    await expect(page.locator('#version-tag')).toHaveText('v1.3.155 - Zen Wellness Club');
   });
 });
 
@@ -221,6 +221,8 @@ test.describe('logout with a pending write', () => {
       const bad = [];
       page.on('console', message => { if (message.type() === 'error') bad.push(`console: ${message.text()}`); });
       page.on('response', response => { if (response.status() === 401) bad.push(`401: ${response.url()}`); });
+      // Answered here: a slow real answer that arrives after the logout is a 403, and is not what this test is about.
+      await page.route('**/functions/v1/payments-sheet', route => route.fulfill({ json: { durum: 'bagli_degil' } }));
       page.on('dialog', dialog => dialog.accept());
       await login(page, 'user', env.clientEmail, env.clientPassword);
       await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
@@ -230,7 +232,7 @@ test.describe('logout with a pending write', () => {
       // The write fails like a lost connection, so it stays queued.
       await page.route('**/rest/v1/workout_completions*', route => route.request().method() === 'GET' ? route.fallback() : route.abort('connectionfailed'));
       await item.getByRole('button').click();
-      await expect.poll(() => queueLength(page), { timeout: 10000 }).toBe(1);
+      await expect.poll(() => queueLength(page), { timeout: 10000 }).toBe(2); // the tick and the message to the trainer
       await page.locator('[data-portal-tab="account"]').click();
       bad.length = 0; // only what happens from the logout on counts
       await page.getByRole('button', { name: /Çıkış Yap/ }).first().click();

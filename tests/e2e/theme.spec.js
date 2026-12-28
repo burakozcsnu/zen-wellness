@@ -110,6 +110,8 @@ test.describe('theme: system default, toggle, persistence', () => {
   });
 
   test('the client portal button cycles Otomatik, Açık, Koyu, persists over a reload, and keeps the layout', async ({ page, problems }) => {
+    // Answered here: the reload below would otherwise cut off a slow real answer, which WebKit reports as a failed request.
+    await page.route('**/functions/v1/payments-sheet', route => route.fulfill({ json: { durum: 'bagli_degil' } }));
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
     await page.locator('[data-portal-tab="account"]').click();

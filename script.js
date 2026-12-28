@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.154';
+    const APP_VERSION = '1.3.155';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -246,6 +246,7 @@
         document.body.classList.add('portal-entered');
         document.getElementById('brand-splash')?.classList.add('is-hidden');
         if (!fromWebsite) showInstallHint();
+        registerTrainerPush();
         init();
     };
     let activeMemberPortalMemberId = null;
@@ -296,6 +297,7 @@
         // Logged sets are personal data: nothing of the last user stays in memory for the next one.
         state.workoutSessions = [];
         state.attendance = [];
+        state.visits = null;
         todayReplies = trainedDays = sheetOverview = ownPackage = progressOpen = finishedSessionId = null;
         sheetOverviewAt = ownPackageAt = 0;
         state.sessionSteps = [];
@@ -438,6 +440,9 @@
             const userId = sessionData?.session?.user?.id || null;
             const pending = userId ? dataService.getPendingCount(userId) : 0;
             if (pending > 0 && !confirm(`Gönderilmemiş ${pending} değişiklik var. Çıkış yaparsanız bu değişiklikler silinir. Yine de çıkış yapılsın mı?`)) return;
+            if (navigator.onLine && isAdminSession(sessionData?.session)) {
+                await withAuthTimeout(forgetTrainerPush(), 'Bildirim kaydı silinemedi.').catch(error => handleError(error, 'Trainer push'));
+            }
             let clearFailed = false;
             try {
                 dataService.clearLocalData(userId);
@@ -628,6 +633,33 @@
             applicationServerKey: serverKey
         });
         return subscription.toJSON();
+    }
+
+    // The trainer's messages (applications, documents, answers, finished workouts) need no button: with the permission given, every login
+    // registers this device. Phones show the permission question only after a tap, so the first tap asks it.
+    async function registerTrainerPush() {
+        if (!('Notification' in window) || !('PushManager' in window) || !('serviceWorker' in navigator) || !navigator.onLine) return;
+        const userId = currentUserId;
+        const register = async () => {
+            if (Notification.permission !== 'granted' || !userId || currentUserId !== userId) return;
+            const { endpoint, keys } = await getPushSubscription();
+            if (currentUserId !== userId) return; // logged out meanwhile
+            const { error } = await supabase.from('admin_push_subscriptions').upsert({ endpoint, user_id: userId, p256dh: keys.p256dh, auth: keys.auth });
+            if (error) throw error;
+        };
+        const failed = error => handleError(error, 'Trainer push');
+        if (Notification.permission !== 'default') return register().catch(failed);
+        document.addEventListener('click', () => {
+            if (currentUserId === userId && document.body.classList.contains('portal-entered')) Notification.requestPermission().then(register).catch(failed);
+        }, { once: true, capture: true });
+    }
+    // The messages carry clients' names: a device the trainer has left gets none.
+    async function forgetTrainerPush() {
+        const registration = await navigator.serviceWorker?.getRegistration('./');
+        const subscription = await registration?.pushManager?.getSubscription();
+        if (!subscription) return;
+        const { error } = await supabase.from('admin_push_subscriptions').delete().eq('endpoint', subscription.endpoint);
+        if (error) throw error;
     }
 
     async function registerMemberPushSubscription(member) {
@@ -1150,6 +1182,9 @@
         if (status) status.textContent = `Çevrimdışı · Son güncelleme: ${memberCacheTime(cache.lastSync)}`;
     };
 
+    // Waits in the same queue as the change itself, so an answer given offline reaches the trainer's phone once it is sent.
+    const reportToTrainer = body => dataService.mutate('membership', 'call', body).catch(error => handleError(error, 'Trainer push'));
+
     window.toggleScheduleAttendance = async (scheduleId, occurrenceDate, status) => {
         if (!activeMemberPortalMemberId) return;
         const { error, queued } = await dataService.mutate('schedule_attendance', 'upsert', {
@@ -1165,6 +1200,7 @@
             showToast(`Katılım durumu kaydedilemedi: ${trMessage(error)}`, 'error');
             return;
         }
+        reportToTrainer({ islem: 'katilim', id: scheduleId });
         await reloadMemberPortal(queued);
     };
 
@@ -1184,6 +1220,7 @@
             showToast(`Egzersiz durumu kaydedilemedi: ${trMessage(error)}`, 'error');
             return;
         }
+        if (completed) reportToTrainer({ islem: 'antrenman', id: workoutId, gun: window.TrainerProDataService.localDate() }); // pushed only when it was the last one
         await reloadMemberPortal(queued);
     };
 
@@ -1874,7 +1911,7 @@
     const SYNC_TABLES = { uyeler: 'Danışan', olcumler: 'Ölçüm', antrenmanlar: 'Antrenman', beslenme_planlari: 'Beslenme planı', weekly_program_schedule: 'Haftalık program', master_egzersizler: 'Egzersiz', master_besinler: 'Besin', programlar: 'Program', workout_completions: 'Egzersiz işareti', schedule_attendance: 'Katılım', push_subscriptions: 'Bildirim aboneliği', schedule_notifications: 'Bildirim', workout_sessions: 'Antrenman oturumu', workout_session_steps: 'Set', dokumanlar: 'Belge' };
     const SYNC_OPERATIONS = { upsert: 'Kayıt', insert: 'Kayıt', update: 'Güncelleme', delete: 'Silme' };
     const renderSyncPending = () => {
-        const pending = currentUserId ? dataService.getPending(currentUserId).filter(item => item.table !== 'schedule_notifications') : []; // counted like getPendingCount
+        const pending = currentUserId ? dataService.getPending(currentUserId).filter(item => item.table !== 'schedule_notifications' && item.operation !== 'call') : []; // counted like getPendingCount
         const failed = currentUserId ? dataService.getFailed(currentUserId) : [];
         const button = document.getElementById('sync-pending-button');
         const total = pending.length + failed.length;
@@ -3244,16 +3281,29 @@
             ${sheetOverview?.error ? `<p>${escapeHtml(sheetOverview.error)}</p>` : ''}`;
     }
 
-    // Seven small marks on each client's card: the days they trained. Empty while unknown, so a failed read never looks like "did nothing".
+    // Seven small marks on each client's card: the days they came according to the trainer's sheet; for people who are not in it, the days
+    // they trained in the app. Empty while unknown, so a failed read never looks like "did nothing".
     let trainedDays = null; // Map of client id -> Set of dates
     function weekMarkup(id) {
-        if (!trainedDays) return '';
-        const mine = trainedDays.get(String(id)) || new Set();
+        const visits = state.visits?.find(person => person.uye == id)?.gunler;
+        if (!visits && (!sheetOverview || sheetOverview.error || !trainedDays)) return '';
+        const mine = visits ? new Set(visits) : trainedDays.get(String(id)) || new Set();
         const days = window.TrainerProExerciseDomain.lastSevenDays();
         const count = days.filter(day => mine.has(day)).length;
         return `<span class="member-week-days" role="img" aria-label="Son 7 günde ${count} gün antrenman">${days.map(day =>
             `<i${mine.has(day) ? ' class="is-done"' : ''}>${new Date(`${day}T12:00`).toLocaleDateString('tr-TR', { weekday: 'short' })}</i>`).join('')}</span>`;
     }
+    // Only these dates are kept on the trainer's device (never names or amounts), so the marks are there before the sheet answers.
+    function keepVisits(visits) {
+        state.visits = visits;
+        try {
+            const cache = JSON.parse(localStorage.getItem('trainerpro_cache') || 'null');
+            if (cache?.userId === currentUserId) localStorage.setItem('trainerpro_cache', JSON.stringify({ ...cache, visits }));
+        } catch (error) {
+            console.warn('Yerel depolama hatası (Kota aşımı vb.):', error);
+        }
+    }
+    const renderWeeks = () => document.querySelectorAll('[data-week]').forEach(box => { box.innerHTML = weekMarkup(box.dataset.week); });
     async function loadTrainedDays(userId) {
         const days = window.TrainerProExerciseDomain.lastSevenDays();
         const [sessions, completions] = await Promise.all([
@@ -3264,7 +3314,7 @@
         const error = sessions.error || completions.error;
         if (error) return handleError(error, 'Trained days'); // the marks of the last good read stay
         trainedDays = window.TrainerProExerciseDomain.trainedDaysByMember(sessions.data, completions.data);
-        document.querySelectorAll('[data-week]').forEach(box => { box.innerHTML = weekMarkup(box.dataset.week); });
+        renderWeeks();
     }
 
     async function loadTrainerToday() {
@@ -3282,7 +3332,14 @@
             sheetDue && functionRequest('payments-sheet', { ozet: true }).catch(failure => {
                 handleError(failure, 'Payments overview');
                 return { error: 'Paket ve ödeme bilgileri şu anda okunamadı.' };
-            }).then(answer => { if (currentUserId === userId) { sheetOverview = answer; renderTrainerToday(); } })
+            }).then(answer => {
+                if (currentUserId !== userId) return;
+                if (answer.error) sheetOverviewAt = 0; // asked again in a minute; the last good answer stays on the screen
+                if (!answer.error || !sheetOverview) sheetOverview = answer;
+                if (answer.gelinen) keepVisits(answer.gelinen);
+                renderTrainerToday();
+                renderWeeks();
+            })
         ]);
         if (currentUserId !== userId) return; // logged out meanwhile
         if (error) handleError(error, 'Attendance of today');
@@ -5222,6 +5279,7 @@ window.editMeasurement = (id) => {
         const logged = state.sessionSteps.some(row => String(row.workout_session_id) === String(session.id) && row.completed);
         try {
             patchPortalRows('workoutSessions', await window.finishWorkoutSession({}, logged ? 'completed' : 'cancelled'));
+            if (logged) reportToTrainer({ islem: 'antrenman', id: session.id });
         } catch (error) {
             handleError(error, 'Finish session');
             showToast(trMessage(error), 'error');
@@ -6019,6 +6077,7 @@ window.editMeasurement = (id) => {
                 workoutSessions: keptSessions,
                 sessionSteps: state.sessionSteps.filter(step => keptSessionIds.has(String(step.workout_session_id))),
                 attendance: ofMembers(state.attendance),
+                visits: state.visits?.filter(person => memberIds.has(String(person.uye))),
                 deviceConnections: state.deviceConnections,
                 userId: currentUserId,
                 lastSync: new Date().getTime()
@@ -6055,6 +6114,7 @@ window.editMeasurement = (id) => {
                 state.workoutSessions = data.workoutSessions || [];
                 state.sessionSteps = data.sessionSteps || [];
                 state.attendance = data.attendance || [];
+                state.visits = data.visits || null;
                 state.deviceConnections = data.deviceConnections || [];
                 return data.lastSync;
             }
@@ -6125,7 +6185,8 @@ window.editMeasurement = (id) => {
         const response = await timedFetch(`${CONFIG.SUPABASE_URL}/functions/v1/${name}`, {
             method: 'POST',
             headers: { apikey: CONFIG.SUPABASE_KEY, 'Content-Type': 'application/json', ...(data.session && { Authorization: `Bearer ${data.session.access_token}` }) },
-            body: JSON.stringify(body)
+            body: JSON.stringify(body),
+            signal: name === 'payments-sheet' ? AbortSignal.timeout?.(30000) : undefined // the function asks a slow Google again by itself
         });
         if (!response.ok) {
             const { error, durum } = await response.json().catch(() => ({}));
@@ -6177,17 +6238,13 @@ window.editMeasurement = (id) => {
         // Approved people stay listed until they have finished the questionnaire, so a lost invitation can be sent again.
         const finished = new Set(state.members.filter(member => member.degerlendirme_tamamlandi).map(member => String(member.email).toLowerCase()));
         const invitedPeople = applications.filter(item => item.durum === 'onaylandi' && !finished.has(item.email));
-        const pushSupported = 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window;
-        const subscription = pushSupported && Notification.permission === 'granted' && await navigator.serviceWorker.getRegistration().then(found => found?.pushManager.getSubscription());
-        const { data: own } = subscription ? await supabase.from('admin_push_subscriptions').select('endpoint').eq('endpoint', subscription.endpoint) : { data: [] };
         const row = (item, buttons) => `<li><div><strong>${escapeHtml(item.ad_soyad)}</strong><span>${escapeHtml(item.email)}</span><span>${escapeHtml(item.telefon || '')}</span>
             <span>${item.durum === 'bekliyor' ? 'Başvuru' : 'Davet'}: ${new Date(item.karar_tarihi || item.created_at).toLocaleDateString('tr-TR')}</span></div><div class="application-actions">${buttons}</div></li>`;
         box.innerHTML = `<h2 id="membership-title">Bekleyenler${waiting.length ? ` (${waiting.length})` : ''}</h2>
             ${waiting.length ? `<ul>${waiting.map(item => row(item, `<button type="button" class="btn-primary" onclick="window.decideApplication(${item.id}, true, this)">Onayla</button>
                 <button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, false, this)">Reddet</button>`)).join('')}</ul>` : '<p>Bekleyen başvuru yok.</p>'}
             ${invitedPeople.length ? `<h3>Davet gönderilenler</h3><ul>${invitedPeople.map(item => row(item, `<button type="button" class="auth-secondary" onclick="window.decideApplication(${item.id}, true, this)">Daveti yeniden gönder</button>
-                <button type="button" class="auth-secondary" onclick="window.copyInviteLink(${item.id}, this)">Davet bağlantısını kopyala</button>`)).join('')}</ul>` : ''}
-            ${pushSupported && !own?.length ? '<button type="button" class="auth-secondary application-push" onclick="window.enableApplicationPush(this)">Yeni başvurularda bu cihaza bildirim gönder</button>' : ''}`;
+                <button type="button" class="auth-secondary" onclick="window.copyInviteLink(${item.id}, this)">Davet bağlantısını kopyala</button>`)).join('')}</ul>` : ''}`;
         box.hidden = false;
         const notice = document.getElementById('applications-notice');
         notice.textContent = `${waiting.length} yeni üyelik başvurusu`;
@@ -6236,22 +6293,6 @@ window.editMeasurement = (id) => {
             handleError(error, 'Invite link');
             showToast(trMessage(error), 'error');
         } finally {
-            button.disabled = false;
-        }
-    };
-
-    window.enableApplicationPush = async (button) => {
-        button.disabled = true;
-        try {
-            if (await Notification.requestPermission() !== 'granted') throw new Error('Bildirim izni verilmedi. Telefonunuzun ayarlarından izin verebilirsiniz.');
-            const { endpoint, keys } = await getPushSubscription();
-            const { error } = await supabase.from('admin_push_subscriptions').upsert({ endpoint, user_id: currentUserId, p256dh: keys.p256dh, auth: keys.auth });
-            if (error) throw error;
-            showToast('Yeni başvurular bu cihaza bildirilecek.', 'success');
-            await renderApplications();
-        } catch (error) {
-            handleError(error, 'Application push');
-            showToast(trMessage(error), 'error');
             button.disabled = false;
         }
     };

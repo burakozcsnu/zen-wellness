@@ -150,6 +150,14 @@ describe('reminder Edge Function (test project)', { skip }, () => {
     assert.ok(await sentAt(note), 'notification was not retried after the endpoint recovered');
   });
 
+  it('a failing device does not make the others repeat a message: sent once one device has it', async () => {
+    await addSubscription(`${FAKE_PUSH}/fail`);
+    await addSubscription(`${FAKE_PUSH}/ok`);
+    const note = await addNote({ action: 'deleted', message: 'E2E: seans kaldırıldı' });
+    await run(CRON_SECRET);
+    assert.ok(await sentAt(note), 'the healthy device would hear the same message again');
+  });
+
   it('a push that still fails after an hour is given up (marked sent) so it cannot repeat forever', async () => {
     const sub = await addSubscription(`${FAKE_PUSH}/fail`);
     const note = await addNote({ created_at: new Date(Date.now() - 2 * 3600000).toISOString() });

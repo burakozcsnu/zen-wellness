@@ -141,7 +141,7 @@ Deno.serve(async request => {
         }
     }
     for (const notification of scheduleNotifications) {
-        let retry = false;
+        let failed = false, delivered = false;
         for (const subscription of subscriptions.filter((item: any) => item.member_id === notification.member_id)) {
             const result = await sendPush(subscription, JSON.stringify({
                 title: notification.title ? `Zen Wellness Club · ${notification.title}` : 'Zen Wellness Club program güncellemesi',
@@ -149,13 +149,13 @@ Deno.serve(async request => {
                 tag: `schedule-notification-${notification.id}`,
                 url: './'
             }));
-            if (result === 'ok') sent += 1;
-            else if (result === 'failed') retry = true;
+            if (result === 'ok') { sent += 1; delivered = true; }
+            else if (result === 'failed') failed = true;
         }
-        // Leave push_sent_at empty after a transient failure so the next run retries, but give up after an hour:
-        // a permanently failing device must not re-alert the healthy ones forever or block the 100-row queue.
+        // Retried by the next run only while no device has it: one failing device must not re-alert the healthy ones.
+        // Given up after an hour, so it cannot block the 100-row queue.
         // A member with no subscriptions is marked sent.
-        if (retry && Date.now() - new Date(notification.created_at).getTime() < RETRY_WINDOW_MS) continue;
+        if (failed && !delivered && Date.now() - new Date(notification.created_at).getTime() < RETRY_WINDOW_MS) continue;
         await fetchJson(`schedule_notifications?id=eq.${notification.id}`, {
             method: 'PATCH',
             headers: { Prefer: 'return=minimal' },

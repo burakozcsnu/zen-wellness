@@ -7,10 +7,11 @@ const { pathToFileURL } = require('url');
 
 const env = { SUPABASE_URL: 'https://db.example', DATABASE_SECRET_KEY: 'db', RESEND_API_KEY: 'key', FORWARD_FROM: 'Club <mail@club.example>', FORWARD_TO: 'trainer@example.com', VAPID_SUBJECT: 'mailto:x@example.com', VAPID_PUBLIC_KEY: 'p', VAPID_PRIVATE_KEY: 's' };
 let documents = [];
+let reports = {}, reportQueries = [];
 let handler, rows, mails, invites, links, users, profiles, resets, pushes, devices, inviteReply, mailStatus;
 
 test.before(async () => {
-  globalThis.testPush = { setVapidDetails() {}, async sendNotification(target, payload) { if (target.endpoint === 'gone') throw Object.assign(new Error('gone'), { statusCode: 410 }); pushes.push(JSON.parse(payload)); } };
+  globalThis.testPush = { setVapidDetails() {}, async sendNotification(target, payload) { if (target.endpoint === 'gone') throw Object.assign(new Error('gone'), { statusCode: 410 }); if (target.endpoint === 'broken') throw Object.assign(new Error('old key'), { statusCode: 403 }); pushes.push(JSON.parse(payload)); } };
   registerHooks({ resolve: (name, context, next) => name.startsWith('npm:web-push') ? { url: 'data:text/javascript,export default globalThis.testPush', shortCircuit: true } : next(name, context) });
   globalThis.Deno = { env: { get: name => env[name] }, serve: fn => { handler = fn; } };
   globalThis.fetch = async (url, options = {}) => {
@@ -31,6 +32,8 @@ test.before(async () => {
       return Response.json(user);
     }
     if (url.includes('/rest/v1/uyeler?select=id,ad_soyad')) return Response.json([{ id: 5, ad_soyad: 'Ayşe Aday' }]);
+    const report = url.match(/\/rest\/v1\/(schedule_attendance|workout_sessions|workout_completions|antrenmanlar)\?/)?.[1];
+    if (report) { reportQueries.push(url); return Response.json(reports[report] || []); }
     if (url.includes('/rest/v1/dokumanlar')) return Response.json(documents.filter(row => url.includes('member_id=eq.5&') && url.endsWith(`id=eq.${row.id}`)));
     if (url.includes('/rest/v1/uyeler')) return Response.json(profiles.filter(id => url.endsWith(id)).map(id => ({ id })));
     if (url.includes('/auth/v1/invite') && users.some(user => user.email === body.email)) return Response.json({ error_code: 'email_exists' }, { status: 422 });
@@ -201,4 +204,43 @@ test('a client document: the trainer hears who, not what; old, unknown and anony
   assert.equal((await send({ islem: 'belge', id: 1 })).status, 403);
   for (const id of [2, 3, 99, '1', undefined]) assert.equal(await announce(id), 404);
   assert.equal(mails.length, 1);
+});
+
+test('a session answer or a finished workout: one push per device with the name, no mail; only what the database confirms for this client', async () => {
+  devices = [{ endpoint: 'broken' }, { endpoint: 'phone' }, { endpoint: 'gone' }];
+  reportQueries = [];
+  const report = (body, authorization = 'Bearer client') => send(body, authorization).then(reply => reply.status);
+  const answer = status => [{ status, occurrence_date: '2026-12-28', weekly_program_schedule: { start_time: '10:00:00' } }];
+  reports = { schedule_attendance: answer('attending') };
+  assert.equal(await report({ islem: 'katilim', id: 7 }), 200);
+  reports = { schedule_attendance: answer('declined') };
+  assert.equal(await report({ islem: 'katilim', id: 7, status: 'attending' }), 200); // the request cannot claim another answer
+  assert.deepEqual(pushes.map(push => [push.title, push.body]), [['Ayşe Aday katılacak', '28 Aralık Pazartesi 10:00 seansı.'], ['Ayşe Aday katılmayacak', '28 Aralık Pazartesi 10:00 seansı.']]);
+  assert.notEqual(pushes[0].tag, pushes[1].tag); // a changed answer alerts again
+  assert.deepEqual(devices.map(row => row.endpoint), ['broken', 'phone']);
+  reports = { workout_sessions: [{ id: 8 }] };
+  assert.equal(await report({ islem: 'antrenman', id: 8 }), 200);
+  const gun = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const ticked = (...done) => done.map(exercise_index => ({ exercise_index }));
+  assert.equal(await report({ islem: 'antrenman', id: 9, gun }), 404); // not this client's workout
+  for (const setler of [[{ ad: 'A' }, { ad: 'B' }], '[{"ad":"A"},{"ad":"B"}]']) {
+    reports = { antrenmanlar: [{ setler }], workout_completions: ticked(1) };
+    assert.equal(await report({ islem: 'antrenman', id: 9, gun }), 200); // one is still open: accepted, not pushed
+    reports.workout_completions = ticked(1, 0);
+    assert.equal(await report({ islem: 'antrenman', id: 9, gun }), 200);
+  }
+  for (const day of ['2026-01-01', 'x', null]) assert.equal(await report({ islem: 'antrenman', id: 9, gun: day }), 400);
+  assert.deepEqual(pushes.slice(2).map(push => [push.title, push.body]), Array(3).fill(['Antrenman tamamlandı', 'Ayşe Aday antrenmanını tamamladı.']));
+  assert.equal(mails.length, 0);
+  for (const url of reportQueries) {
+    assert.match(url, /member_id=eq\.5&/);
+    if (/antrenmanlar|completions/.test(url)) continue; // limited by the day in the request
+    const since = Date.parse(url.match(/(?:updated|ended)_at=gte\.([^&]+)/)[1]);
+    assert.ok(Math.abs(Date.now() - since - 7 * 86400000) < 5000);
+  }
+  reports = {};
+  assert.equal(await report({ islem: 'katilim', id: 7 }), 404);
+  for (const id of ['7', undefined, 1.5]) assert.equal(await report({ islem: 'katilim', id }), 400);
+  assert.equal(await report({ islem: 'katilim', id: 7 }, 'Bearer wrong'), 403);
+  assert.equal(pushes.length, 5);
 });
