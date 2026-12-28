@@ -971,6 +971,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .member-today { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
 .member-today-card { display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem; background: var(--surface-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-md); }
 .member-today-card[hidden] { display: none; }
+.member-finished { display: grid; gap: 0.25rem; margin-bottom: 1rem; padding: 1rem; background: rgba(46, 160, 90, 0.18); border: 1px solid rgba(46, 160, 90, 0.6); border-radius: var(--radius-md); }
+.member-finished-record { font-weight: 600; }
+.member-progress details { border-top: 1px solid var(--border); }
+.member-progress summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 48px; cursor: pointer; overflow-wrap: anywhere; }
+.member-progress summary b { flex: none; font-variant-numeric: tabular-nums; }
+.member-progress-chart { position: relative; height: 180px; }
+.member-progress ul { margin: 0.5rem 0 0.75rem; padding: 0; list-style: none; }
+.member-progress li { display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .member-today-card h2 { margin: 0; color: var(--text-dim); font-size: 0.85rem; font-weight: 600; }
 .member-today-card p { margin: 0; }
 .member-today-card button { margin-top: auto; }

@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.152';
+    const APP_VERSION = '1.3.153';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -296,7 +296,7 @@
         // Logged sets are personal data: nothing of the last user stays in memory for the next one.
         state.workoutSessions = [];
         state.attendance = [];
-        todayReplies = sheetOverview = ownPackage = null;
+        todayReplies = sheetOverview = ownPackage = progressOpen = finishedSessionId = null;
         sheetOverviewAt = ownPackageAt = 0;
         state.sessionSteps = [];
         state.activeWorkoutSession = null;
@@ -976,8 +976,10 @@
                 </section>
 
                 <section class="member-portal-card member-portal-section" data-portal-section="workouts">
+                    ${finishedMarkup(workoutSessions, sessionSteps)}
                     <h2 style="margin-bottom:1rem; color:var(--accent);">Günlük egzersizler</h2>
                     <ul class="member-portal-list member-exercise-list">${exerciseMarkup}</ul>
+                    ${progressMarkup(workouts, workoutSessions, sessionSteps)}
                     <h3 style="margin:1rem 0 0.75rem;">Antrenman geçmişi</h3>
                     ${sortedWorkouts.length ? `<ul class="member-portal-list">${sortedWorkouts.slice(0, 10).map(workout => `
                         <li style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; margin-bottom:0.5rem; border:1px solid rgba(255,255,255,0.05);">
@@ -1029,6 +1031,65 @@
         startMemberNotifications(member, sortedSchedules, pushEnabled);
         renderMemberSession(); // an open session screen follows the new data (a queue flush reloads the portal)
     };
+
+    // "Gelişimim": the client's own records from logged sets, each opening a chart of the heaviest set per training day.
+    let progressOpen = null, progressCharts = [], finishedSessionId = null;
+    const kg = value => `${window.TrainerProExerciseDomain.formatNumber(value)} kg`;
+    // Shown at the top right after a workout, until the page is opened again.
+    const finishedMarkup = (sessions, steps) => {
+        const finished = sessions.find(row => String(row.id) === String(finishedSessionId) && row.status === 'completed');
+        if (!finished) return '';
+        const sum = window.TrainerProExerciseDomain.sessionSummary(finished, sessions, steps);
+        return `<div class="member-finished" role="status"><strong>Antrenman tamamlandı ✓</strong>
+            <span>${[sum.minutes && `${sum.minutes} dk`, `${sum.sets} set`, sum.tonnage > 0 && `toplam ${kg(sum.tonnage)}`].filter(Boolean).join(' · ')}</span>
+            ${sum.records.map(row => `<span class="member-finished-record">Yeni rekor: ${escapePortalText(row.name)} ${kg(row.weight)}</span>`).join('')}</div>`;
+    };
+    const progressMarkup = (workouts, sessions, steps) => {
+        const d = window.TrainerProExerciseDomain;
+        const day = date => new Date(`${date}T12:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: '2-digit' });
+        const sets = d.performedSets(workouts, sessions, steps, true);
+        const records = d.personalRecords(sets, window.TrainerProDataService.localDate());
+        return `<h3 style="margin:1rem 0 0.75rem;">Gelişimim</h3>
+            ${records.length ? `<div class="member-progress">${records.map(rec => {
+                const days = d.heaviestPerDay(sets, rec.key);
+                return `<details data-progress="${escapePortalText(rec.key)}"${rec.key === progressOpen ? ' open' : ''}>
+                    <summary><span>${escapePortalText(rec.name)}${rec.isNew ? ' <span class="coach-badge">Yeni</span>' : ''}</span><b>${kg(rec.bestWeight.value)}${rec.bestWeight.reps ? ` × ${rec.bestWeight.reps}` : ''}</b></summary>
+                    ${days.length > 1 ? `<p class="member-portal-muted">Her antrenman gününün en ağır seti (kg)</p><div class="member-progress-chart"><canvas role="img" aria-label="${escapePortalText(rec.name)}: en ağır set, ${days.length} gün"></canvas></div>` : ''}
+                    <ul>${days.slice(-5).reverse().map(set => `<li><span>${day(set.date)}</span><span>${kg(set.weight)}${set.reps ? ` × ${set.reps}` : ''}</span></li>`).join('')}</ul>
+                </details>`;
+            }).join('')}</div>` : '<p class="member-portal-muted">Ağırlıklı setlerinizi kaydettikçe rekorlarınız burada görünür.</p>'}`;
+    };
+    const drawProgress = () => {
+        progressCharts.forEach(chart => chart.destroy());
+        progressCharts = [];
+        const box = document.querySelector('.member-progress details[open]');
+        const canvas = box?.querySelector('canvas');
+        if (!canvas || !canvas.offsetParent || !memberPortalData) return; // a hidden tab has no size to draw in
+        const d = window.TrainerProExerciseDomain;
+        const days = d.heaviestPerDay(d.performedSets(memberPortalData.workouts, state.workoutSessions, state.sessionSteps, true), box.dataset.progress);
+        const css = getComputedStyle(document.documentElement);
+        const color = name => css.getPropertyValue(name).trim();
+        progressCharts.push(new Chart(canvas, {
+            type: 'line',
+            data: { labels: days.map(set => new Date(`${set.date}T12:00`).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' })),
+                datasets: [{ data: days.map(set => set.weight), borderColor: color('--chart-base'), pointBackgroundColor: color('--chart-base'), borderWidth: 2, pointRadius: 4, pointHitRadius: 20, tension: 0 }] },
+            options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { display: false }, tooltip: { displayColors: false, callbacks: { label: context => `${d.formatNumber(days[context.dataIndex].weight)} kg${days[context.dataIndex].reps ? ` × ${days[context.dataIndex].reps}` : ''}` } } },
+                scales: { x: { ticks: { color: color('--chart-tick'), maxTicksLimit: 5, maxRotation: 0 }, grid: { display: false } },
+                    y: { ticks: { color: color('--chart-tick'), maxTicksLimit: 5 }, grid: { color: color('--chart-grid') } } } }
+        }));
+    };
+    // "toggle" does not bubble, so it is caught on the way down. One exercise is open at a time.
+    document.addEventListener('toggle', event => {
+        const box = event.target;
+        if (!box.matches?.('.member-progress details')) return;
+        if (box.open) {
+            progressOpen = box.dataset.progress;
+            document.querySelectorAll('.member-progress details[open]').forEach(other => { if (other !== box) other.open = false; });
+        } else if (progressOpen === box.dataset.progress) progressOpen = null;
+        drawProgress();
+    }, true);
+    window.addEventListener('zen-theme', drawProgress);
 
     // The client's remaining sessions come live from the trainer's sheet: in memory only, and no card when there is no clear answer.
     let ownPackage = null, ownPackageAt = 0;
@@ -1136,6 +1197,7 @@
             // Ölçümler, Belgeler and Bildirimler are opened from Profil, so Profil stays marked and one tap leads back to it.
             button.classList.toggle('active', button.dataset.portalTab === tab || (button.dataset.portalTab === 'account' && Boolean(document.querySelector(`.member-account [data-portal-tab="${tab}"]`))));
         });
+        if (tab === 'workouts') drawProgress(); // a chart cannot be drawn while its tab is hidden
     };
 
     // DRAFT consent text: must be reviewed by a lawyer (roadmap L1) before real clients see it.
@@ -5138,10 +5200,12 @@ window.editMeasurement = (id) => {
             showToast(trMessage(error), 'error');
             return;
         }
+        finishedSessionId = logged ? session.id : null;
         releaseMemberSession();
         showToast(logged ? 'Antrenman kaydedildi.' : 'Kayıt yapılmadı.', logged ? 'success' : 'info');
         window.selectMemberPortalTab('workouts');
         showMemberPortal(memberPortalData, currentUserId); // the button reads "Antrenmanı Başlat" again
+        document.querySelector('.member-finished')?.scrollIntoView({ block: 'center' });
     };
 
     window.addExerciseRowToTemplate = (name = '') => {

@@ -170,14 +170,15 @@
         return Math.round((r === 1 ? w : w * (1 + r / 30)) * 2) / 2;
     };
 
-    // Sets from trainer-entered workouts and from client session steps, as one flat list.
-    const performedSets = (workouts, sessions, steps) => {
+    // Sets from trainer-entered workouts and from client session steps, as one flat list. loggedOnly leaves out the trainer's
+    // rows: what a client sees as their own progress must be sets they really did, not a plan.
+    const performedSets = (workouts, sessions, steps, loggedOnly = false) => {
         const result = [];
         const isBodyweight = bodyweightLookup(workouts);
         const add = (date, name, weight, reps, bodyweight) => {
             if (date && (weight !== null || reps !== null)) result.push({ date, name, key: nameKey(name), weight, reps, ...(bodyweight && { bodyweight }) });
         };
-        (workouts || []).forEach(workout => {
+        if (!loggedOnly) (workouts || []).forEach(workout => {
             const date = String(workout.tarih || '').slice(0, 10);
             planSets(workout.setler).forEach(set => add(date, set.exerciseName, set.targetWeight, set.targetReps, set.bodyweight));
         });
@@ -230,6 +231,34 @@
             };
         });
         return records.sort((a, b) => b.lastRecordDate.localeCompare(a.lastRecordDate) || a.name.localeCompare(b.name, 'tr'));
+    };
+
+    // The heaviest set of each training day of one exercise, oldest first (for the client's chart).
+    const heaviestPerDay = (sets, key) => {
+        const days = new Map();
+        (sets || []).filter(set => set.key === key && set.weight > 0).forEach(set => {
+            const best = days.get(set.date);
+            if (!best || set.weight > best.weight || (set.weight === best.weight && (set.reps || 0) > (best.reps || 0))) days.set(set.date, set);
+        });
+        return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+    };
+
+    // Shown right after a workout: its length, sets, weight moved, and exercises heavier than in every earlier workout.
+    const sessionSummary = (session, sessions, steps) => {
+        const own = (steps || []).filter(step => step.completed && String(step.workout_session_id) === String(session.id));
+        const minutes = Math.round((new Date(session.ended_at).getTime() - new Date(session.started_at).getTime()) / 60000);
+        const sets = performedSets([], [session], own, true);
+        const earlier = performedSets([], (sessions || []).filter(row => new Date(row.started_at) < new Date(session.started_at)), steps, true);
+        return {
+            minutes: minutes >= 1 && minutes <= 360 ? minutes : null, // a workout left open overnight has no meaningful length
+            sets: own.length,
+            tonnage: sets.reduce((sum, set) => sum + (set.weight || 0) * (set.reps || 0), 0),
+            records: [...new Set(sets.map(set => set.key))].map(key => {
+                const [best] = heaviestPerDay(sets, key).sort((a, b) => b.weight - a.weight);
+                const before = maxOf(earlier.filter(set => set.key === key), set => set.weight);
+                return best && before > 0 && best.weight > before ? { name: best.name, weight: best.weight } : null;
+            }).filter(Boolean)
+        };
     };
 
     const weeklyVolume = (sets, muscleMap, weekStart) => {
@@ -341,5 +370,5 @@
     };
 
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
+        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, heaviestPerDay, sessionSummary, weeklyVolume, adherence, lastWorkout, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
 })();

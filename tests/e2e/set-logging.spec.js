@@ -195,6 +195,12 @@ test.describe('client set logging', () => {
     await expect(rowOf(screen, 0)).toContainText('✓ 62,5 kg × 8');
     await screen.getByRole('button', { name: 'Antrenmanı Bitir' }).click();
     await expect(page.locator('#toast-region')).toContainText('Antrenman kaydedildi.');
+    await expect(page.locator('.member-finished')).toContainText('1 set · toplam 500 kg');
+    await expect(page.locator('.member-finished')).toBeInViewport();
+    const progress = page.locator('.member-progress details', { hasText: 'E2E Squat' });
+    await expect(progress).toContainText('62,5 kg × 8');
+    await progress.locator('summary').click();
+    await expect(progress.locator('li').first()).toContainText('62,5 kg × 8');
     await expect(screen).toBeHidden();
     await expect(page.locator('[data-portal-section="workouts"]')).toBeVisible();
     await expect.poll(async () => (await sessions())[0]?.status).toBe('completed');

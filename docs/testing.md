@@ -80,6 +80,7 @@ Every feature gets a row in the table below with the test that proves it. A feat
 | "WhatsApp mesajı" on a client's profile: right number, renewal text when the package is ending; sending is by hand | `exercise-domain.test.js`, `trainer-today.spec.js` | new, browser run pending |
 | After the questionnaire only the trainer changes a client's name | `rls-matrix.itest.js` | new, run pending (database rule needs the owner's approval) |
 | Set logging: one line per set, the next one open with − and +, finished ones green | `set-logging.spec.js` | changed, run pending |
+| Client's "Gelişimim": records and a chart per exercise from logged sets only, summary after a workout | `exercise-domain.test.js`, `set-logging.spec.js` | new, browser run pending |
 | Client's "Paketim": own remaining sessions only, nothing when the name is not unique, never cached | `member-package.spec.js`, `payments-sheet.test.js` | new, browser run pending |
 | Ödemeler tab: one client's rows live from the Google Sheet, trainer only, others' rows never returned, renamed column or broken sheet is an error; the real sheet connection is checked by hand | `payments-sheet.test.js`, `payments-sheet.spec.js` | new |
 | Client uploads a PDF or photo in Belgeler, sees and opens it; wrong types refused; only their own folder and list, no replacing or deleting; the trainer is told who, not what | `client-actions.spec.js`, `rls-matrix.itest.js`, `membership.test.js` | new |

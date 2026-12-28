@@ -348,3 +348,18 @@ test('WhatsApp link: Turkish and foreign numbers, no guess for anything else, re
   assert.equal(read('Ayşe Örnek', null, '1,5')[1], 'Merhaba Ayşe, paketinizde 1,5 seans kaldı. Yenilemek ister misiniz?');
   assert.equal(read('Ayşe Örnek', null, '0')[1], 'Merhaba Ayşe, paketiniz tamamlandı. Yenilemek ister misiniz?');
 });
+
+test('client progress: only logged sets count, one heaviest set per day, and a workout summary with real records', () => {
+  const session = (id, started, ended, status = 'completed') => ({ id, status, started_at: started, ended_at: ended });
+  const step = (id, session_id, name, weight, reps, at) => ({ id, workout_session_id: session_id, step_index: id, exercise_name: name, weight, reps, completed: true, completed_at: at });
+  const sessions = [session(1, '2026-12-01T09:00', '2026-12-01T10:00'), session(2, '2026-12-08T09:00', '2026-12-08T09:48')];
+  const steps = [step(1, 1, 'Squat', 60, 8, '2026-12-01T09:10'), step(2, 1, 'Row', 40, 10, '2026-12-01T09:20'), step(3, 2, 'squat ', 60, 10, '2026-12-08T09:10'),
+    step(4, 2, 'Squat', 62.5, 8, '2026-12-08T09:20'), step(5, 2, 'Row', 40, 12, '2026-12-08T09:30'), step(6, 2, 'Curl', 10, 10, '2026-12-08T09:40')];
+  const plan = [{ id: 9, tarih: '2026-12-01', setler: [{ ad: 'Squat', weight: 100, reps: 5 }] }];
+  const sets = d.performedSets(plan, sessions, steps, true);
+  assert.equal(d.personalRecords(sets, '2026-12-08').find(row => row.key === 'squat').bestWeight.value, 62.5); // not the planned 100
+  assert.deepEqual(plain(d.heaviestPerDay(sets, 'squat')).map(set => [set.date, set.weight, set.reps]), [['2026-12-01', 60, 8], ['2026-12-08', 62.5, 8]]);
+  assert.deepEqual(plain(d.sessionSummary(sessions[1], sessions, steps)), { minutes: 48, sets: 4, tonnage: 600 + 500 + 480 + 100, records: [{ name: 'Squat', weight: 62.5 }] }); // equal weight and a first time are no record
+  assert.deepEqual(plain(d.sessionSummary(sessions[0], sessions, steps)).records, []);
+  assert.equal(d.sessionSummary({ ...sessions[1], ended_at: '2026-12-09T09:00' }, sessions, steps).minutes, null);
+});
