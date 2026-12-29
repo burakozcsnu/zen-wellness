@@ -1,6 +1,6 @@
 // Trainer "Koç özeti" card (adherence, weekly volume per muscle, personal records) and "Son antrenmanı tekrarla".
 // Everything is seeded for one fake client with dates relative to today, and deleted afterwards.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
@@ -79,6 +79,7 @@ test.describe('coach insights', () => {
     await page.locator('.member-card', { hasText: names.member }).click({ timeout: 20000 });
     await expect(page.locator('#coach-insights')).toContainText('Koç özeti');
     await expect(page.locator('#coach-insights')).toBeVisible();
+    for (const key of ['hacim', 'rekor']) await openFold(page.locator(`#coach-insights [data-fold="${key}"]`));
   };
 
   test('the card shows adherence, this week\'s volume and the records with the Yeni badge', async ({ page, problems }) => {

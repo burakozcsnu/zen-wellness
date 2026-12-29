@@ -980,6 +980,33 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .member-progress summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 48px; cursor: pointer; overflow-wrap: anywhere; }
 .member-progress summary b { flex: none; font-variant-numeric: tabular-nums; }
 .member-measurement-grid { padding: 0.25rem 0 0.75rem; }
+.folds { min-width: 0; }
+.fold { border-top: 1px solid var(--border); }
+.fold > summary, .member-progress summary { list-style: none; }
+.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 60px; cursor: pointer; overflow-wrap: anywhere; }
+.fold > summary::-webkit-details-marker, .member-progress summary::-webkit-details-marker { display: none; }
+.fold > summary > span { display: grid; gap: 0.15rem; flex: 1; min-width: 0; }
+.fold > summary small, .fold-exercise small { color: var(--text-dim); font-size: 0.8rem; font-weight: 400; }
+.fold > summary b { flex: none; color: var(--primary); font-variant-numeric: tabular-nums; }
+.fold > summary::after, .member-progress summary::after { content: ''; flex: none; width: 0.5rem; height: 0.5rem; margin-right: 0.3rem; border: solid var(--primary); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold[open] > summary::after, .member-progress details[open] > summary::after { transform: rotate(-135deg); }
+.fold-body { padding: 0 0 1rem; }
+.fold-body .card-actions { flex-wrap: wrap; margin-top: 0.75rem; }
+.fold-body .session-start { margin: 0 0 0.75rem; }
+.fold-body > .fold { margin-left: 0.75rem; }
+.fold-note { margin: 0 0 0.5rem; color: var(--text-dim); font-size: 0.85rem; }
+.fold-body > .member-portal-notification { margin: 0; padding: 0; background: none; border: 0; }
+.member-home-folds { margin-top: 1rem; }
+.fold-meal { flex-basis: 100%; margin: 0; padding: 0; list-style: none; }
+.fold-meal li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.25rem 0; font-size: 0.9rem; }
+.fold-meal li span:last-child { flex: none; color: var(--text-dim); }
+.member-progress summary > span { flex: 1; min-width: 0; }
+.profile-actions { margin: -0.75rem 0 1rem; }
+.profile-actions .fold-body { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.profile-actions .profile-edit-btn { flex: 0 1 auto; width: auto; margin: 0; }
+.fold-exercise { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 0.75rem; padding: 0.5rem 0; overflow-wrap: anywhere; }
+.fold-exercise ol { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.fold-exercise ol li { padding: 0.3rem 0.65rem; background: var(--surface-soft); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); font-size: 0.9rem; }
 .member-progress-chart { position: relative; height: 180px; }
 .member-progress ul { margin: 0.5rem 0 0.75rem; padding: 0; list-style: none; }
 .member-progress li { display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-dim); font-variant-numeric: tabular-nums; }

@@ -52,7 +52,7 @@ test.describe('offline core (trainer)', () => {
     await login(page, 'admin', env.adminEmail, env.adminPassword);
     await expect(page.locator('.member-card', { hasText: names.member })).toBeVisible({ timeout: 20000 });
   };
-  const workouts = (page, title) => page.locator('#workout-history-tree .workout-item', { hasText: title });
+  const workouts = (page, title) => page.locator('#workout-history-tree .fold', { hasText: title });
   const dbWorkouts = title => rest(admin, 'GET', `antrenmanlar?select=id&member_id=eq.${memberId}&sablon=eq.${encodeURIComponent(title)}`);
 
   test('a workout saved offline shows at once, survives refreshes, and is sent on reconnect', async ({ page, context }) => {

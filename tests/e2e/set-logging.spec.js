@@ -1,6 +1,6 @@
 // A client logs a workout set by set on the session screen: from the button to the database, with the rest countdown,
 // corrections, resuming after a reload, "last time" numbers, saving offline, and the phone layout.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
@@ -40,7 +40,7 @@ test.describe('client set logging', () => {
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
     await page.locator('[data-portal-tab="workouts"]').click();
-    return page.locator('.member-portal-list li', { hasText: title });
+    return openFold(page.locator('[data-portal-section="workouts"] .fold', { hasText: title }));
   };
   const begin = async page => {
     const item = await openWorkouts(page);
@@ -174,7 +174,7 @@ test.describe('client set logging', () => {
     await page.reload();
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
     await page.locator('[data-portal-tab="workouts"]').click();
-    const item = page.locator('.member-portal-list li', { hasText: title });
+    const item = page.locator('[data-portal-section="workouts"] .fold', { hasText: title });
     await expect(item.getByRole('button', { name: 'Devam Et' })).toBeVisible();
     await item.getByRole('button', { name: 'Devam Et' }).click();
     await expect(rowOf(page.locator('#member-session'), 0)).toContainText('✓ 60 kg × 8');
@@ -208,7 +208,7 @@ test.describe('client set logging', () => {
     await expect.poll(async () => (await sessions())[0]?.status).toBe('completed');
     expect((await sessions())[0].ended_at).not.toBeNull();
 
-    const item = page.locator('.member-portal-list li', { hasText: title });
+    const item = page.locator('[data-portal-section="workouts"] .fold', { hasText: title });
     await item.getByRole('button', { name: 'Antrenmanı Başlat' }).click();
     const again = rowOf(page.locator('#member-session'), 0);
     await expect(again).toContainText('Geçen sefer: 62,5 kg × 8');
@@ -279,7 +279,7 @@ test.describe('client set logging', () => {
       await login(page, 'user', env.clientEmail, env.clientPassword);
       await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
       await page.locator('[data-portal-tab="workouts"]').click();
-      const item = page.locator('.member-portal-list li', { hasText: `E2E Boş ${stamp}` });
+      const item = page.locator('[data-portal-section="workouts"] .fold', { hasText: `E2E Boş ${stamp}` });
       await expect(item).toContainText('Bu antrenmanda egzersiz yok.');
       await expect(item.getByRole('button')).toHaveCount(0);
     } finally {

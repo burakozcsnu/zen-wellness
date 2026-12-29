@@ -62,6 +62,7 @@ test('a set the client logs reaches the open trainer profile without a reload, a
   const card = page.locator('#member-sessions-card');
   try {
     await rest(admin, 'POST', 'antrenmanlar', { id: ids.workout, member_id: memberId, tarih: '2099-12-30', sablon: title, setler: '[]' });
+    await rest(admin, 'POST', 'olcumler', { id: ids.workout, member_id: memberId, tarih: new Date().toLocaleDateString('en-CA'), weight: 80 }); // unlocks the tabs
     await login(page, 'admin', env.adminEmail, env.adminPassword);
     await page.locator(`.member-card[onclick*="openProfile(${memberId})"]`).click({ timeout: 20000 });
     await page.locator('#btn-tab-workouts').click();
@@ -77,14 +78,25 @@ test('a set the client logs reaches the open trainer profile without a reload, a
     await expect(card).toContainText(title, { timeout: 10000 });
     await expect(card).toContainText('2 set');
     await expect(card).toContainText('Devam ediyor');
-    await expect(card).toContainText('E2E Squat: 60 kg × 8 · 62,5 kg × 8');
+    // Each record is closed until tapped, then lists every exercise with its sets.
+    const record = card.locator('details', { hasText: title });
+    await expect(record.getByText('E2E Squat')).toBeHidden();
+    await record.locator('summary').click();
+    await expect(record.getByText('E2E Squat')).toBeVisible();
+    await expect(record.locator('li')).toHaveText(['60 kg × 8', '62,5 kg × 8']);
     await expect(card).not.toContainText('99 kg');
 
     await rest(client, 'POST', 'workout_session_steps', step(2, 65));
     await expect(card).toContainText('3 set', { timeout: 10000 });
+    await expect(record.locator('li').nth(2), 'an open record stays open when a new set arrives').toBeVisible();
+    // Bodyweight is named once per exercise, not in every set.
+    await rest(client, 'POST', 'workout_session_steps', [3, 4].map(n => ({ ...step(n, null), exercise_name: 'E2E Pull-Up' })));
+    await expect(card).toContainText('5 set', { timeout: 10000 });
+    await expect(record.locator('.fold-exercise').nth(1).locator('li')).toHaveText(['8 tekrar', '8 tekrar']);
+    if (process.env.SHOT_DIR) await card.screenshot({ path: `${process.env.SHOT_DIR}/records-${test.info().project.name}.png` });
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
   } finally {
     for (const id of [ids.mine, ids.other]) await rest(admin, 'DELETE', `workout_sessions?id=eq.${id}`).catch(() => {});
-    await rest(admin, 'DELETE', `antrenmanlar?id=eq.${ids.workout}`).catch(() => {});
+    for (const table of ['antrenmanlar', 'olcumler']) await rest(admin, 'DELETE', `${table}?id=eq.${ids.workout}`).catch(() => {});
   }
 });

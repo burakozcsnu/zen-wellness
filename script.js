@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.156';
+    const APP_VERSION = '1.3.157';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -823,18 +823,13 @@
             const first = window.TrainerProExerciseDomain.planSets([set])[0];
             return first ? window.TrainerProExerciseDomain.formatSet(first.targetWeight, first.targetReps, first.targetSeconds, first.bodyweight) : '';
         };
-        const dailyExercises = sortedWorkouts.flatMap(workout => {
-            const sets = window.safeJSONParse(workout.setler, []);
-            return sets.map((set, index) => ({ workout, set, index }));
-        });
-        const exerciseMarkup = dailyExercises.length ? dailyExercises.map(({ workout, set, index }) => {
-            const key = `${workout.id}:${index}:${todayDate}`;
-            const completed = completionByKey.get(key);
+        const dailyExerciseList = workout => window.safeJSONParse(workout.setler, []).map((set, index) => {
+            const completed = completionByKey.get(`${workout.id}:${index}:${todayDate}`);
             return `<li class="member-exercise-item">
-                <span><strong>${escapePortalText(set.ad || 'Egzersiz')}</strong><small>${escapePortalText(workout.sablon || 'Antrenman')} · ${escapePortalText(planSetText(set))}</small></span>
+                <span><strong>${escapePortalText(set.ad || 'Egzersiz')}</strong><small>${escapePortalText(planSetText(set))}</small></span>
                 <button class="btn-secondary" type="button" onclick="window.toggleWorkoutExercise(${workout.id}, ${index}, ${completed ? 'false' : 'true'})">${completed ? 'Tamamlandı ✓' : 'Tamamla'}</button>
             </li>`;
-        }).join('') : '<p class="member-portal-muted">Bugün için egzersiz listesi bulunmuyor.</p>';
+        }).join('');
         const nextOccurrenceDate = day => {
             const today = new Date();
             const todayDay = today.getDay() || 7;
@@ -854,10 +849,7 @@
                 </div>`;
             }).join('') : '<span class="member-portal-muted">Seans yok</span>'}</div>`;
         }).join('');
-        const dietTotals = diet => window.safeJSONParse(diet.ogunler, []).reduce((sum, meal) => ({
-            tCal: sum.tCal + (meal.kalori || 0), tPro: sum.tPro + (meal.protein || 0),
-            tCarb: sum.tCarb + (meal.karbonhidrat || 0), tFat: sum.tFat + (meal.yag || 0)
-        }), { tCal: 0, tPro: 0, tCarb: 0, tFat: 0 });
+        const dietTotals = diet => mealTotals(window.safeJSONParse(diet.ogunler, []));
         const domain = window.TrainerProExerciseDomain;
         const summary = domain.todaySummary({ schedules, sessions: workoutSessions, completions, measurements });
         const todayCard = (title, body) => `<article class="member-today-card"><h2>${title}</h2>${body}</article>`;
@@ -875,6 +867,22 @@
         const currentWorkout = domain.lastWorkout(due.length ? due : workouts);
         // Older workouts are history: only the one "Bugün" offers, later ones and an unfinished one can be started.
         const canStart = workout => workout.id === currentWorkout?.id || String(workout.tarih).slice(0, 10) >= todayDate || Boolean(activeSessionFor(workout.id, workoutSessions));
+        // "Günlük egzersizler": the current workout, today's and an unfinished one, open and tickable. The rest is history, one closed row each.
+        const isDaily = workout => workout.id === currentWorkout?.id || String(workout.tarih).slice(0, 10) === todayDate || Boolean(activeSessionFor(workout.id, workoutSessions));
+        const startButton = workout => canStart(workout) && window.TrainerProExerciseDomain.planSets(workout.setler).length
+            ? `<button class="btn-secondary session-start" type="button" data-session-start="${workout.id}" onclick="window.startMemberSession(${workout.id})">${activeSessionFor(workout.id, workoutSessions) ? 'Devam Et' : 'Antrenmanı Başlat'}</button>` : '';
+        const workoutFold = (workout, daily) => {
+            const groups = planGroups(workout.setler);
+            return fold({
+                key: `antrenman:${workout.id}`, open: daily, title: escapePortalText(workout.sablon || 'Antrenman'),
+                meta: `${new Date(`${String(workout.tarih).slice(0, 10)}T12:00`).toLocaleDateString('tr-TR')} · ${planCount(groups)}`,
+                body: !groups.length ? '<p class="fold-note">Bu antrenmanda egzersiz yok.</p>'
+                    : startButton(workout) + (daily ? `<ul class="member-portal-list member-exercise-list">${dailyExerciseList(workout)}</ul>` : exerciseLines(groups))
+            });
+        };
+        const dailyWorkouts = sortedWorkouts.filter(isDaily);
+        const upcoming = sortedWorkouts.filter(workout => !isDaily(workout) && String(workout.tarih).slice(0, 10) > todayDate).reverse();
+        const otherWorkouts = sortedWorkouts.filter(workout => !isDaily(workout) && !upcoming.includes(workout));
         const workoutCard = () => {
             const active = sortedWorkouts.find(row => activeSessionFor(row.id, workoutSessions));
             const workout = active || currentWorkout;
@@ -907,9 +915,9 @@
         if (!content) return;
         // Right after installing, the permission question comes first; a browser only allows asking on a tap.
         const askFirst = isInstalled() && !pushEnabled && 'Notification' in window && Notification.permission === 'default';
-        const reminderCard = `
+        const reminderCard = title => `
                 <div class="member-portal-notification">
-                    <strong>Seans hatırlatmaları</strong>
+                    ${title}
                     <span id="member-notification-status">${pushEnabled ? 'Push bildirimleri aktif: 1 gün ve 1 saat önce hatırlatılacaksınız.' : '24 saat ve 1 saat önce bildirim almak için izin verin.'}</span>
                     <div class="member-notification-actions">
                         <button class="btn-secondary" type="button" ${pushEnabled ? 'hidden' : ''} onclick="window.enableMemberNotifications()">Bildirimleri etkinleştir</button>
@@ -917,13 +925,13 @@
                         <button class="btn-secondary" type="button" ${pushEnabled ? '' : 'hidden'} onclick="window.disableMemberNotifications()">Bu cihazda kapat</button>
                     </div>
                 </div>`;
-        content.innerHTML = `
+        drawFolds(content, `
             <section class="member-portal-card member-portal-section" data-portal-section="overview">
                 ${profilePhoto(member)}
                 <p class="member-portal-muted">Hoş geldiniz</p>
                 <h1>${escapePortalText(member.ad_soyad)}</h1>
                 <p class="member-portal-muted">${new Date().toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })}</p>
-                ${askFirst ? reminderCard : ''}
+                ${askFirst ? reminderCard('<strong>Seans hatırlatmaları</strong>') : ''}
                 <div class="member-today">
                     ${todayCard('Sıradaki seans', sessionCard())}
                     ${todayCard('Antrenman', workoutCard())}
@@ -931,16 +939,11 @@
                     ${todayCard('Bu hafta', progressCard())}
                     <article class="member-today-card" id="member-package" hidden></article>
                 </div>
-                ${askFirst ? '' : reminderCard}
-                <div class="member-portal-notification">
-                    <strong>Profil fotoğrafı</strong>
-                    <span>İsteğe bağlıdır. Yalnızca siz ve antrenörünüz görür.</span>
-                    ${photoControls(member)}
-                </div>
-                <div class="member-portal-notification">
-                    <strong>Bize ulaşın</strong>
-                    <span>iletisim@zensinop.live</span>
-                    <a class="contact-button contact-email" href="mailto:iletisim@zensinop.live">E-posta gönder</a>
+                <div class="folds member-home-folds">
+                    ${askFirst ? '' : fold({ key: 'hatirlatma', title: 'Seans hatırlatmaları', open: !pushEnabled, body: reminderCard('') })}
+                    ${fold({ key: 'foto', title: 'Profil fotoğrafı', body: `<p class="fold-note">İsteğe bağlıdır. Yalnızca siz ve antrenörünüz görür.</p>${photoControls(member)}` })}
+                    ${fold({ key: 'iletisim', title: 'Bize ulaşın', body: `<p class="fold-note">iletisim@zensinop.live</p>
+                        <a class="contact-button contact-email" href="mailto:iletisim@zensinop.live">E-posta gönder</a>` })}
                 </div>
             </section>
             <section class="member-portal-card member-portal-section" data-portal-section="schedule">
@@ -989,54 +992,37 @@
                 <section class="member-portal-card member-portal-section" data-portal-section="workouts">
                     ${finishedMarkup(workoutSessions, sessionSteps)}
                     <h2 style="margin-bottom:1rem; color:var(--accent);">Günlük egzersizler</h2>
-                    <ul class="member-portal-list member-exercise-list">${exerciseMarkup}</ul>
+                    ${dailyWorkouts.length + upcoming.length ? `<div class="folds">${dailyWorkouts.map(workout => workoutFold(workout, true)).join('')}${upcoming.map(workout => workoutFold(workout, false)).join('')}</div>` : '<p class="member-portal-muted">Bugün için egzersiz listesi bulunmuyor.</p>'}
                     ${progressMarkup(workouts, workoutSessions, sessionSteps)}
                     <h3 style="margin:1rem 0 0.75rem;">Antrenman geçmişi</h3>
-                    ${sortedWorkouts.length ? `<ul class="member-portal-list">${sortedWorkouts.slice(0, 10).map(workout => `
-                        <li style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; margin-bottom:0.5rem; border:1px solid rgba(255,255,255,0.05);">
-                            <strong>${escapePortalText(workout.sablon || 'Antrenman')}</strong><br>
-                            <span class="member-portal-muted">${escapePortalText(workout.tarih)}</span>
-                            ${window.TrainerProExerciseDomain.planSets(workout.setler).length
-                                ? !canStart(workout) ? '' : `<br><button class="btn-secondary session-start" type="button" data-session-start="${workout.id}" onclick="window.startMemberSession(${workout.id})">${activeSessionFor(workout.id, workoutSessions) ? 'Devam Et' : 'Antrenmanı Başlat'}</button>`
-                                : '<br><span class="member-portal-muted">Bu antrenmanda egzersiz yok.</span>'}
-                        </li>
-                    `).join('')}</ul>` : '<p class="member-portal-muted">Henüz antrenman kaydı bulunmuyor.</p>'}
+                    ${otherWorkouts.length ? `<div class="folds">${otherWorkouts.slice(0, 10).map(workout => workoutFold(workout, false)).join('')}
+                        ${otherWorkouts.length > 10 ? fold({ key: 'eski', title: 'Daha eski antrenmanlar', aside: otherWorkouts.length - 10, body: otherWorkouts.slice(10).map(workout => workoutFold(workout, false)).join('') }) : ''}</div>` : '<p class="member-portal-muted">Henüz geçmiş antrenman yok.</p>'}
                 </section>
 
                 <section class="member-portal-card member-portal-section" data-portal-section="nutrition">
                     <h2 style="margin-bottom:1rem; color:var(--accent);">Beslenme planları</h2>
-                    ${sortedDiets.length ? `<ul class="member-portal-list">${sortedDiets.map(diet => {
-                        const { tCal, tPro, tCarb, tFat } = dietTotals(diet);
-                        return `
-                        <li style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; margin-bottom:0.5rem; border:1px solid rgba(255,255,255,0.05);">
-                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem;">
-                                <strong>${escapePortalText(diet.plan_adi || 'Beslenme planı')}</strong>
-                                <span class="member-portal-muted">${escapePortalText(diet.tarih)}</span>
-                            </div>
-                            <div style="display:flex; gap:0.5rem; font-size:0.75rem; color:var(--text-dim); flex-wrap:wrap;">
-                                <span style="background:rgba(255,165,0,0.1); color:orange; padding:0.2rem 0.5rem; border-radius:4px;">${tCal.toFixed(0)} kcal</span>
-                                <span style="background:rgba(143,183,217,0.1); color:var(--primary); padding:0.2rem 0.5rem; border-radius:4px;">P: ${tPro.toFixed(0)}g</span>
-                                <span style="background:rgba(143,183,217,0.1); color:var(--primary); padding:0.2rem 0.5rem; border-radius:4px;">C: ${tCarb.toFixed(0)}g</span>
-                                <span style="background:rgba(143,183,217,0.1); color:var(--primary); padding:0.2rem 0.5rem; border-radius:4px;">Y: ${tFat.toFixed(0)}g</span>
-                            </div>
-                        </li>`;
-                    }).join('')}</ul>` : '<p class="member-portal-muted">Henüz beslenme planı bulunmuyor.</p>'}
+                    ${sortedDiets.length ? `<div class="folds">${sortedDiets.map((diet, index) => fold({
+                        key: `plan:${diet.id}`, open: !index, title: escapePortalText(diet.plan_adi || 'Beslenme planı'),
+                        meta: new Date(diet.tarih).toLocaleDateString('tr-TR'), aside: `${dietTotals(diet).tCal.toFixed(0)} kcal`,
+                        body: dietLines(window.safeJSONParse(diet.ogunler, []))
+                    })).join('')}</div>` : '<p class="member-portal-muted">Henüz beslenme planı bulunmuyor.</p>'}
                 </section>
                 <section class="member-portal-card member-portal-section" data-portal-section="documents">
                     <h2>Belgeler</h2>
+                    <div class="folds">${fold({ key: 'belge-yukle', title: 'Belge yükle', meta: 'PDF, JPG veya PNG', body: `
                     <form class="member-document-form" onsubmit="window.uploadMemberDocument(event)">
                         <label>Belge adı<input type="text" name="adi" maxlength="100" required></label>
                         <label>Belge türü<select name="tip"><option value="Kan Testi">Kan Testi</option><option value="Diğer">Diğer</option></select></label>
                         <label>Dosya (PDF, JPG veya PNG, en fazla 10 MB)<input type="file" name="dosya" accept="application/pdf,image/jpeg,image/png" required></label>
                         <button class="btn-primary" type="submit">Belge Yükle</button>
-                    </form>
+                    </form>` })}</div>
                     ${documents.length ? `<ul class="member-portal-list">${documents.map(document => `
                         <li><strong>${escapePortalText(document.adi || 'Belge')}</strong><br>
                         <span class="member-portal-muted">${escapePortalText(document.tip)}</span><br>
                         <button class="btn-secondary" type="button" onclick="window.viewDocument(${jsAttr(document.yol)})">Aç</button></li>
                     `).join('')}</ul>` : '<p class="member-portal-muted">Henüz belge bulunmuyor.</p>'}
                 </section>
-            </div>`;
+            </div>`);
         showProfilePhotos(content);
         window.selectMemberPortalTab(isSameMember ? activeMemberPortalTab : 'overview');
         startMemberNotifications(member, sortedSchedules, pushEnabled);
@@ -1056,19 +1042,65 @@
             ${sum.records.map(row => `<span class="member-finished-record">Yeni rekor: ${escapePortalText(row.name)} ${kg(row.weight)}</span>`).join('')}</div>`;
     };
     // Every measurement of the client, newest first and open: all values that were taken, each with the change since it was last taken.
+    // One row that opens to its content. title, meta, aside and body are HTML: callers escape what people typed.
+    const fold = ({ key, title, meta = '', aside = '', open = false, attrs = '', body }) => `<details class="fold" data-fold="${escapeHtml(key)}"${attrs}${open ? ' open' : ''}>
+        <summary><span><strong>${title}</strong>${meta ? `<small>${meta}</small>` : ''}</span>${aside ? `<b>${aside}</b>` : ''}</summary>
+        <div class="fold-body">${body}</div></details>`;
+    // Lists are redrawn on every sync: a row the user opened or closed stays that way.
+    const keepFolds = (box, draw) => {
+        const was = new Map([...box.querySelectorAll('[data-fold]')].map(el => [el.dataset.fold, el.open]));
+        draw();
+        box.querySelectorAll('[data-fold]').forEach(el => { if (was.has(el.dataset.fold)) el.open = was.get(el.dataset.fold); });
+    };
+    const drawFolds = (box, html) => keepFolds(box, () => { box.innerHTML = html; });
+    // groups: [{ name, sets: [{ weight, reps, seconds, bodyweight }] }]. Bodyweight is named once when every set is.
+    const exerciseLines = groups => groups.map(({ name, sets }) => {
+        const all = sets.every(set => set.bodyweight);
+        return `<div class="fold-exercise"><strong>${escapeHtml(name)}</strong>${all ? '<small>Vücut ağırlığı</small>' : ''}
+            <ol>${sets.map(set => `<li>${escapeHtml(window.TrainerProExerciseDomain.formatSet(set.weight, set.reps, set.seconds, !all && set.bodyweight)) || '—'}</li>`).join('')}</ol></div>`;
+    }).join('');
+    const planGroups = setler => {
+        const groups = new Map();
+        window.TrainerProExerciseDomain.planSets(setler).forEach(set => {
+            if (!groups.has(set.exerciseName)) groups.set(set.exerciseName, []);
+            groups.get(set.exerciseName).push({ weight: set.targetWeight, reps: set.targetReps, seconds: set.targetSeconds, bodyweight: set.bodyweight === true });
+        });
+        return [...groups].map(([name, sets]) => ({ name, sets }));
+    };
+    const planCount = groups => `${groups.length} egzersiz · ${groups.reduce((sum, group) => sum + group.sets.length, 0)} set`;
+    const mealTotals = meals => meals.reduce((sum, meal) => ({
+        tCal: sum.tCal + (meal.kalori || 0), tPro: sum.tPro + (meal.protein || 0),
+        tCarb: sum.tCarb + (meal.karbonhidrat || 0), tFat: sum.tFat + (meal.yag || 0)
+    }), { tCal: 0, tPro: 0, tCarb: 0, tFat: 0 });
+    const dietLines = meals => {
+        const { tPro, tCarb, tFat } = mealTotals(meals);
+        const groups = new Map();
+        meals.forEach(meal => {
+            const name = meal.ogun_adi || 'Diğer';
+            if (!groups.has(name)) groups.set(name, []);
+            groups.get(name).push(meal);
+        });
+        return `<p class="fold-note">Protein ${tPro.toFixed(0)} g · Karbonhidrat ${tCarb.toFixed(0)} g · Yağ ${tFat.toFixed(0)} g</p>
+            ${[...groups].map(([name, items]) => `<div class="fold-exercise"><strong>${escapeHtml(name)}</strong><small>${mealTotals(items).tCal.toFixed(0)} kcal</small>
+                <ul class="fold-meal">${items.map(item => `<li><span>${escapeHtml(item.ad)}</span><span>${escapeHtml([item.miktar == 1 && item.porsiyon ? '' : item.miktar, item.porsiyon].filter(Boolean).join(' × '))}</span></li>`).join('')}</ul></div>`).join('')
+                || '<p class="fold-note">Bu planda besin yok.</p>'}`;
+    };
+    const TEST_KEYS = ['rhr', 'mhr', 'hrr', 'cooper', 'vo2max', 'bmr'];
+    const measurementTaken = (row, field) => Number.isFinite(parseFloat(row[field.key]));
+    // Every value that was taken, with its change since it was last taken (older: the earlier rows, newest first).
+    const measurementGrid = (row, older, fields) => `<div class="measurement-summary-grid member-measurement-grid">${fields.map(field => {
+        const delta = getMeasurementDelta(row, older.find(item => measurementTaken(item, field)), field.key);
+        return `<div class="measurement-summary-item"><span>${field.label}</span><strong>${escapePortalText(row[field.key])} ${field.unit}</strong>
+            ${delta === null ? '' : `<small class="${getDeltaClass(delta, field.direction)}">${formatDelta(delta, field.unit)}</small>`}</div>`;
+    }).join('')}</div>`;
+    const takenFields = row => MEASUREMENT_FIELDS.filter(field => field.key !== 'yas' && measurementTaken(row, field));
     const measurementHistoryMarkup = rows => {
-        const taken = (row, field) => Number.isFinite(parseFloat(row[field.key]));
-        const entries = rows.map((row, index) => ({ row, older: rows.slice(index + 1), fields: MEASUREMENT_FIELDS.filter(field => field.key !== 'yas' && taken(row, field)) }))
-            .filter(entry => entry.fields.length);
+        const entries = rows.map((row, index) => ({ row, older: rows.slice(index + 1), fields: takenFields(row) })).filter(entry => entry.fields.length);
         if (!entries.length) return '<p class="member-portal-muted">Henüz ölçüm kaydınız yok.</p>';
-        return `<div class="member-progress">${entries.map(({ row, older, fields }, index) => `<details${index ? '' : ' open'}>
-            <summary><span>${new Date(row.tarih).toLocaleDateString('tr-TR')}${index ? '' : ' · Son ölçüm'}</span><b>${taken(row, MEASUREMENT_FIELDS[0]) ? `${escapePortalText(row.weight)} kg` : ''}</b></summary>
-            <div class="measurement-summary-grid member-measurement-grid">${fields.map(field => {
-                const delta = getMeasurementDelta(row, older.find(item => taken(item, field)), field.key);
-                return `<div class="measurement-summary-item"><span>${field.label}</span><strong>${escapePortalText(row[field.key])} ${field.unit}</strong>
-                    ${delta === null ? '' : `<small class="${getDeltaClass(delta, field.direction)}">${formatDelta(delta, field.unit)}</small>`}</div>`;
-            }).join('')}</div>
-        </details>`).join('')}</div>`;
+        return `<div class="folds">${entries.map(({ row, older, fields }, index) => fold({
+            key: `olcum:${row.id}`, open: !index, title: new Date(row.tarih).toLocaleDateString('tr-TR'), meta: index ? '' : 'Son ölçüm',
+            aside: measurementTaken(row, MEASUREMENT_FIELDS[0]) ? `${escapePortalText(row.weight)} kg` : '', body: measurementGrid(row, older, fields)
+        })).join('')}</div>`;
     };
     const progressMarkup = (workouts, sessions, steps) => {
         const d = window.TrainerProExerciseDomain;
@@ -2475,12 +2507,12 @@
         const moreHtml = records.length > COACH_RECORD_ROWS && !showAll
             ? '<button type="button" class="btn-secondary coach-more" onclick="window.showAllCoachRecords()">Tümünü göster</button>' : '';
 
-        card.innerHTML = `
+        drawFolds(card, `
             <h3>Koç özeti</h3>
             <h4>Katılım (son 4 hafta)</h4>
             <p class="coach-adherence">${adh.planned ? `${adh.done}/${adh.planned} antrenman · %${Math.round(adh.ratio * 100)}` : 'Haftalık program yok.'}</p>
-            <h4>Bu haftanın hacmi</h4>${volumeHtml}
-            <h4>Kişisel rekorlar</h4>${recordHtml}${moreHtml}`;
+            <div class="folds">${fold({ key: 'hacim', title: 'Bu haftanın hacmi', aside: volume.length ? `${volume.length} bölge` : '—', body: volumeHtml })}
+            ${fold({ key: 'rekor', title: 'Kişisel rekorlar', aside: records.length || '—', body: recordHtml + moreHtml })}</div>`);
     };
     window.showAllCoachRecords = () => { state.coachShowAllFor = state.activeMemberId; renderCoachInsights(); };
 
@@ -2789,26 +2821,17 @@
         if (!container) return;
         const myDiets = state.diets.filter(d => d.member_id == state.activeMemberId).sort((a,b) => new Date(b.tarih) - new Date(a.tarih));
         if (myDiets.length === 0) { container.innerHTML = '<div class="no-results mt-1">Beslenme planı bulunamadı.</div>'; return; }
-        container.innerHTML = myDiets.map(d => {
+        drawFolds(container, `<div class="folds">${myDiets.map(d => {
             const meals = window.safeJSONParse(d.ogunler, []);
-            let tCal = 0, tPro = 0, tCarb = 0, tFat = 0;
-            meals.forEach(m => {
-                tCal += m.kalori || 0; tPro += m.protein || 0; tCarb += m.karbonhidrat || 0; tFat += m.yag || 0;
+            return fold({
+                key: `plan:${d.id}`, attrs: ` data-select="beslenme_planlari:${d.id}"`, title: escapeHtml(d.plan_adi),
+                meta: new Date(d.tarih).toLocaleDateString('tr-TR'), aside: `${mealTotals(meals).tCal.toFixed(0)} kcal`,
+                body: `${dietLines(meals)}<div class="card-actions">
+                    <button class="btn-secondary" type="button" onclick="window.showDietDetail(${d.id})">Ayrıntı</button>
+                    <button class="btn-secondary" type="button" onclick="window.cloneDietPlan(${d.id})" title="Bu planı kopyala">Kopyala</button>
+                    <button class="btn-delete" aria-label="Sil" onclick="window.deleteDietPlan(${d.id})"></button></div>`
             });
-            return `
-            <div class="card mt-1" data-select="beslenme_planlari:${d.id}" onclick="window.showDietDetail(${d.id})" style="cursor:pointer;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div><div class="workout-meta">${new Date(d.tarih).toLocaleDateString('tr-TR')}</div><h3>${escapeHtml(d.plan_adi)}</h3></div>
-                    <div class="card-actions">
-                        <button class="btn-edit" onclick="event.stopPropagation(); window.cloneDietPlan(${d.id})" title="Bu planı kopyala">⧉</button>
-                        <button class="btn-delete" aria-label="Sil" onclick="event.stopPropagation(); window.deleteDietPlan(${d.id})"></button>
-                    </div>
-                </div>
-                <div style="display:flex; gap:0.5rem; font-size:0.8rem; margin-top:0.5rem; color:var(--text-dim);">
-                    <span>${tCal.toFixed(0)} kcal</span>|<span>P: ${tPro.toFixed(0)}g</span>|<span>C: ${tCarb.toFixed(0)}g</span>|<span>Y: ${tFat.toFixed(0)}g</span>
-                </div>
-            </div>
-        `}).join('');
+        }).join('')}</div>`);
     };
 
 
@@ -3815,22 +3838,30 @@
         if (!member) return;
         const answers = window.safeJSONParse(member.degerlendirme_verileri, {});
         const formatValue = value => Array.isArray(value) ? value.join(', ') : (value || 'Belirtilmedi');
-        const rows = [
-            ['Ad Soyad', answers.ad_soyad || member.ad_soyad],
-            ['Cep telefonu', answers.telefon || member.telefon],
-            ['Doğum tarihi', answers.dogum_tarihi || member.dogum_tarihi],
-            ['Yaş', window.TrainerProExerciseDomain.ageOn(answers.dogum_tarihi || member.dogum_tarihi)],
-            ['Kayıt tarihi', member.kayit_tarihi && new Date(`${String(member.kayit_tarihi).slice(0, 10)}T00:00:00`).toLocaleDateString('tr-TR')],
-            ['Cinsiyet', answers.cinsiyet || member.cinsiyet],
-            ['Boy', answers.boy?.height ? `${answers.boy.height} cm` : member.boy ? `${member.boy} cm` : 'Belirtilmedi'],
-            ['Mevcut kilo', answers.boy?.weight ? `${answers.boy.weight} kg` : 'Belirtilmedi'],
-            ['Hastalık geçmişi', member.saglik_gecmisi || answers.saglik_gecmisi],
-            ['Alerjiler', member.alerjiler || answers.alerjiler],
-            ['Beslenme alışkanlıkları', answers.beslenme_aliskanliklari || member.beslenme_aliskanliklari],
-            ['Hareket alışkanlıkları', answers.hareket_aliskanliklari || member.hareket_aliskanliklari],
-            ['Spor geçmişi', member.spor_gecmisi || answers.spor_gecmisi],
-            ['Hizmet beklentileri', member.beklentiler || answers.beklentiler],
-            ['KVKK açık rıza', answers.kvkk_riza?.accepted ? `Verildi · ${answers.kvkk_riza.version} · ${answers.kvkk_riza.accepted_at ? new Date(answers.kvkk_riza.accepted_at).toLocaleString('tr-TR') : '--'}` : 'Kayıt yok']
+        const groups = [
+            ['Kişisel', [
+                ['Ad Soyad', answers.ad_soyad || member.ad_soyad],
+                ['Cep telefonu', answers.telefon || member.telefon],
+                ['Doğum tarihi', answers.dogum_tarihi || member.dogum_tarihi],
+                ['Yaş', window.TrainerProExerciseDomain.ageOn(answers.dogum_tarihi || member.dogum_tarihi)],
+                ['Kayıt tarihi', member.kayit_tarihi && new Date(`${String(member.kayit_tarihi).slice(0, 10)}T00:00:00`).toLocaleDateString('tr-TR')],
+                ['Cinsiyet', answers.cinsiyet || member.cinsiyet],
+                ['Boy', answers.boy?.height ? `${answers.boy.height} cm` : member.boy ? `${member.boy} cm` : 'Belirtilmedi'],
+                ['Mevcut kilo', answers.boy?.weight ? `${answers.boy.weight} kg` : 'Belirtilmedi']
+            ]],
+            ['Sağlık', [
+                ['Hastalık geçmişi', member.saglik_gecmisi || answers.saglik_gecmisi],
+                ['Alerjiler', member.alerjiler || answers.alerjiler]
+            ]],
+            ['Alışkanlıklar', [
+                ['Beslenme alışkanlıkları', answers.beslenme_aliskanliklari || member.beslenme_aliskanliklari],
+                ['Hareket alışkanlıkları', answers.hareket_aliskanliklari || member.hareket_aliskanliklari],
+                ['Spor geçmişi', member.spor_gecmisi || answers.spor_gecmisi],
+                ['Hizmet beklentileri', member.beklentiler || answers.beklentiler]
+            ]],
+            ['Onaylar', [
+                ['KVKK açık rıza', answers.kvkk_riza?.accepted ? `Verildi · ${answers.kvkk_riza.version} · ${answers.kvkk_riza.accepted_at ? new Date(answers.kvkk_riza.accepted_at).toLocaleString('tr-TR') : '--'}` : 'Kayıt yok']
+            ]]
         ];
         const warnings = [
             answers.saglik_durumu === 'Evet' && member.saglik_gecmisi,
@@ -3844,14 +3875,14 @@
             ${profilePhoto(member)}
             ${warnings.length ? `<div class="assessment-warning" role="note"><strong>⚠ Sağlık uyarıları</strong>
                 ${warnings.map(text => `<p>${escapePortalText(text)}</p>`).join('')}</div>` : ''}
-            <dl class="assessment-detail-list">
+            <div class="folds">${groups.map(([title, rows], index) => fold({ key: `anket:${title}`, title, open: !index, body: `<dl class="assessment-detail-list">
                 ${rows.map(([label, value]) => `
                     <div>
                         <dt>${escapePortalText(label)}</dt>
                         <dd>${escapePortalText(formatValue(value))}</dd>
                     </div>`).join('')}
-                <div><dt>Haftalık özet e-postası</dt><dd id="detail-weekly-email" data-member="${Number(member.id)}">…</dd></div>
-            </dl>`;
+                ${title === 'Onaylar' ? `<div><dt>Haftalık özet e-postası</dt><dd id="detail-weekly-email" data-member="${Number(member.id)}">…</dd></div>` : ''}
+            </dl>` })).join('')}</div>`;
         showProfilePhotos(document.getElementById('detail-body'));
         window.openModal('modal-detail');
         // The window's only button is at the bottom; start at the title so the health warnings are seen first.
@@ -3997,24 +4028,21 @@
     }
 
 
+    const measurementActions = (id, edit) => `<div class="card-actions">
+        <button class="btn-secondary" type="button" onclick="window.showMeasurementDetail(${id})">Ayrıntı</button>
+        <button class="btn-edit" aria-label="Düzenle" onclick="window.${edit}(${id})"></button>
+        <button class="btn-delete" aria-label="Sil" onclick="window.deleteMeasurement(${id})"></button></div>`;
+
     function renderCardioHistory() {
         const container = document.getElementById('c-history-tabs');
         if (!container) return;
         const myM = state.measurements.filter(m => m.member_id == state.activeMemberId && (m.vo2max || m.rhr || m.bmr)).sort((a,b) => new Date(b.tarih) - new Date(a.tarih));
         if (myM.length === 0) { container.innerHTML = '<div class="no-results mt-1">Test verisi yok.</div>'; return; }
-        container.innerHTML = myM.map(m => `
-            <div class="card mt-1" onclick="window.showMeasurementDetail(${m.id})" style="cursor:pointer; background: rgba(0, 128, 255, 0.05); border: 1px solid rgba(0, 128, 255, 0.2);">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <h3 style="color: var(--accent);">${new Date(m.tarih).toLocaleDateString('tr-TR')}</h3>
-                    <div class="card-actions">
-                        <button class="btn-edit" aria-label="Düzenle" onclick="event.stopPropagation(); window.editCardioTest(${m.id})"></button>
-                        <button class="btn-delete" aria-label="Sil" onclick="event.stopPropagation(); window.deleteMeasurement(${m.id})"></button>
-                    </div>
-                </div>
-                <p>VO2 Max: ${m.vo2max || '--'} ml/kg/min | RHR: ${m.rhr || '--'} bpm | MHR: ${m.mhr || '--'} bpm</p>
-                <p>HRR: ${m.hrr || '--'} bpm | BMR: ${m.bmr || '--'} kcal | Test Sonu Nabız: ${m.cooper || '--'} bpm</p>
-            </div>
-        `).join('');
+        drawFolds(container, `<div class="folds">${myM.map((m, index) => fold({
+            key: `test:${m.id}`, title: new Date(m.tarih).toLocaleDateString('tr-TR'), aside: m.vo2max ? `VO2 Max ${escapeHtml(m.vo2max)}` : '',
+            body: `${measurementGrid(m, myM.slice(index + 1), takenFields(m).filter(field => TEST_KEYS.includes(field.key)))}
+                ${measurementActions(m.id, 'editCardioTest')}`
+        })).join('')}</div>`);
     }
 
     function renderMeasurementHistory() {
@@ -4064,29 +4092,11 @@
             `;
         }
 
-        container.innerHTML = myM.map((m, index) => {
-            const previousMeasurement = myM[index + 1] || null;
-            const keyFields = MEASUREMENT_FIELDS.slice(0, 2);
-            const deltaHtml = keyFields.map(field => {
-                const delta = getMeasurementDelta(m, previousMeasurement, field.key);
-                return `<span class="measurement-delta ${getDeltaClass(delta, field.direction)}">
-                    ${field.label}: ${formatDelta(delta, field.unit)}
-                </span>`;
-            }).join('');
-            return `
-            <div class="card mt-1 measurement-history-card" data-select="olcumler:${m.id}" onclick="window.showMeasurementDetail(${m.id})">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <h3>${new Date(m.tarih).toLocaleDateString('tr-TR')}</h3>
-                    <div class="card-actions">
-                        <button class="btn-edit" aria-label="Düzenle" onclick="event.stopPropagation(); window.editMeasurement(${m.id})"></button>
-                        <button class="btn-delete" aria-label="Sil" onclick="event.stopPropagation(); window.deleteMeasurement(${m.id})"></button>
-                    </div>
-                </div>
-                <p>Kilo: ${m.weight ?? '--'}kg | Yağ: %${m.fat ?? '--'}</p>
-                <div class="measurement-deltas">${deltaHtml}</div>
-            </div>
-        `;
-        }).join('');
+        drawFolds(container, `<div class="folds">${myM.map((m, index) => fold({
+            key: `olcum:${m.id}`, attrs: ` data-select="olcumler:${m.id}"`, title: new Date(m.tarih).toLocaleDateString('tr-TR'),
+            meta: `Yağ: %${escapeHtml(m.fat ?? '--')}`, aside: `${escapeHtml(m.weight ?? '--')} kg`,
+            body: `${measurementGrid(m, myM.slice(index + 1), takenFields(m))}${measurementActions(m.id, 'editMeasurement')}`
+        })).join('')}</div>`);
     }
 
     function renderMemberSessions() {
@@ -4100,10 +4110,14 @@
         const isBodyweight = d.bodyweightLookup(state.workouts);
         const items = recent.map(({ s, steps }) => {
             const workout = state.workouts.find(w => String(w.id) === String(s.metadata && s.metadata.workoutId));
-            const lines = d.groupSteps(steps).map(g => `<div>${escapeHtml(g.exerciseName)}: ${g.sets.map(x => escapeHtml(d.formatSet(x.weight, x.reps, x.durationSeconds, isBodyweight(s, x.stepIndex)))).join(' · ')}</div>`).join('');
-            return `<div class="workout-item"><div class="workout-meta">${new Date(s.started_at).toLocaleString('tr-TR')}${s.status === 'active' ? ' · Devam ediyor' : ''} · ${steps.length} set</div><h3>${escapeHtml((workout && workout.sablon) || 'Antrenman')}</h3>${lines}</div>`;
+            const when = new Date(s.started_at).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+            return fold({
+                key: `kayit:${s.id}`, title: escapeHtml((workout && workout.sablon) || 'Antrenman'),
+                meta: `${when}${s.status === 'active' ? ' · Devam ediyor' : ''} · ${steps.length} set`,
+                body: exerciseLines(d.groupSteps(steps).map(g => ({ name: g.exerciseName, sets: g.sets.map(x => ({ weight: x.weight, reps: x.reps, seconds: x.durationSeconds, bodyweight: isBodyweight(s, x.stepIndex) })) })))
+            });
         }).join('');
-        card.innerHTML = `<h3>Danışan kayıtları</h3>${items || '<div class="no-results mt-1">Danışan henüz antrenman kaydı girmedi.</div>'}`;
+        drawFolds(card, `<h3>Danışan kayıtları</h3>${items ? `<div class="folds">${items}</div>` : '<div class="no-results mt-1">Danışan henüz antrenman kaydı girmedi.</div>'}`);
     }
 
     function renderWorkoutHistory() {
@@ -4113,16 +4127,16 @@
         const repeatButton = document.getElementById('btn-repeat-workout');
         if (repeatButton) repeatButton.hidden = myW.length === 0;
         if (myW.length === 0) { container.innerHTML = '<div class="no-results mt-1">Antrenman yok.</div>'; return; }
-        container.innerHTML = myW.map(w => `
-            <div class="workout-item" data-select="antrenmanlar:${w.id}" onclick="window.showWorkoutDetail(${w.id})" style="cursor:pointer;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div><div class="workout-meta">${new Date(w.tarih).toLocaleDateString('tr-TR')}</div><h3>${escapeHtml(w.sablon)}</h3></div>
-                    <div class="card-actions">
-                        <button class="btn-delete" aria-label="Sil" onclick="event.stopPropagation(); window.deleteWorkout(${w.id})"></button>
-                    </div>
-                </div>
-            </div>
-        `).join('');
+        drawFolds(container, `<div class="folds">${myW.map(w => {
+            const groups = planGroups(w.setler);
+            return fold({
+                key: `antrenman:${w.id}`, attrs: ` data-select="antrenmanlar:${w.id}"`, title: escapeHtml(w.sablon),
+                meta: `${new Date(w.tarih).toLocaleDateString('tr-TR')} · ${planCount(groups)}`,
+                body: `${exerciseLines(groups)}<div class="card-actions">
+                    <button class="btn-secondary" type="button" onclick="window.showWorkoutDetail(${w.id})">Ayrıntı</button>
+                    <button class="btn-delete" aria-label="Sil" onclick="window.deleteWorkout(${w.id})"></button></div>`
+            });
+        }).join('')}</div>`);
     }
 
     function renderDocuments() {
@@ -5897,7 +5911,8 @@ window.editMeasurement = (id) => {
         document.getElementById('prof-whatsapp').href = window.TrainerProExerciseDomain.whatsappLink(m.ad_soyad, m.telefon,
             sheetOverview?.kisiler?.find(person => person.uye == id)?.kalan ?? null);
         const photo = document.getElementById('prof-photo');
-        if (photo) { photo.innerHTML = memberAvatar(m) + photoControls(m); showProfilePhotos(photo); }
+        if (photo) { photo.innerHTML = memberAvatar(m); showProfilePhotos(photo); }
+        document.getElementById('prof-photo-controls').innerHTML = photoControls(m);
         const meta = document.getElementById('prof-meta');
         if (meta) {
             const details = [m.brans, m.cinsiyet].filter(Boolean);
@@ -5911,6 +5926,7 @@ window.editMeasurement = (id) => {
 
     window.openProfile = async (id) => {
         state.activeMemberId = id;
+        document.getElementById('prof-actions').open = false;
         renderProfileHeader(id);
 
         setSyncStatus('syncing', 'Üye verileri yükleniyor...');

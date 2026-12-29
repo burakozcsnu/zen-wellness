@@ -1,6 +1,6 @@
 // More trainer flows, screen to database: weekly schedule (create + delete + client notification), edit a client,
 // delete a measurement and a document, and delete a client completely (KVKK), including the confirmation counts.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest, fileExists } = require('../helpers/api');
 
 const PDF = Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
@@ -69,6 +69,7 @@ test.describe('trainer forms and deletes', () => {
     page.on('dialog', dialog => dialog.accept());
     await login(page, 'admin', env.adminEmail, env.adminPassword);
     await page.locator('.member-card', { hasText: name }).click({ timeout: 20000 });
+    await openFold(page.locator('#prof-actions'));
     await page.getByRole('button', { name: 'Profili düzenle' }).click();
     await page.locator('#m-name').fill(`${name} (düzenlendi)`);
     await page.locator('#m-height').fill('190');
@@ -84,6 +85,7 @@ test.describe('trainer forms and deletes', () => {
     await login(page, 'admin', env.adminEmail, env.adminPassword);
     await page.locator('.member-card', { hasText: name }).click({ timeout: 20000 });
     await page.locator('#btn-tab-measurements').click();
+    await openFold(page.locator('#tab-measurements .fold').first());
     await page.locator('#tab-measurements .btn-delete').first().click();
     await expect.poll(async () => (await rest(admin, 'GET', `olcumler?select=id&id=eq.${measurementId}`)).length, { timeout: 15000 }).toBe(0);
     await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Ölçüm: Bir ölçümünüz kaldırıldı.');

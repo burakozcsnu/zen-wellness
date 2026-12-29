@@ -73,6 +73,10 @@ test.describe('workout and diet plans', () => {
       [exercise, 1, '40', '12', false], [exercise, 2, '45', '10', false], ['Push-Up', 1, '', '15', true], ['Push-Up', 2, '5', '8', true]]);
     await expect.poll(async () => (await rest(admin, 'GET', `schedule_notifications?select=title,message&member_id=eq.${memberId}`)).map(n => `${n.title}: ${n.message}`), { timeout: 15000 }).toContain('Antrenman: Yeni antrenmanınız eklendi.');
     await page.locator('#tab-workouts').getByText('E2E Üst Vücut').first().click();
+    const push2 = page.locator('#workout-history-tree .fold-exercise', { hasText: 'Push-Up' });
+    await expect(push2.locator('small')).toHaveText('Vücut ağırlığı'); // named once, not in every set
+    await expect(push2.locator('li')).toHaveText(['15 tekrar', '5 kg × 8']);
+    await page.locator('#workout-history-tree').getByRole('button', { name: 'Ayrıntı' }).click();
     await expect(page.locator('#detail-body')).toContainText('Vücut ağırlığı + 5 kg');
     expect(problems.filter(p => !p.includes('Failed to load resource'))).toEqual([]);
   });

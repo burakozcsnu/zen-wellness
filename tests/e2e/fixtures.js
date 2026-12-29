@@ -77,4 +77,10 @@ async function login(page, role, email, password) {
   await page.locator('#modal-auth button[type="submit"]').click();
 }
 
-module.exports = { test, expect: base.expect, login, attachTestProject };
+// Opens a row of a foldable list (it stays as it is when already open).
+const openFold = async row => {
+  if (!await row.evaluate(el => el.open)) await row.locator('summary').first().click();
+  return row;
+};
+
+module.exports = { openFold, test, expect: base.expect, login, attachTestProject };

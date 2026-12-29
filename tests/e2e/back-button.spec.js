@@ -1,5 +1,5 @@
 // The phone's back button closes the top layer (modal, session screen, portal tab, trainer page) instead of leaving the app.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
@@ -47,6 +47,7 @@ test.describe('back button', () => {
     // Opened and closed by its own button, then back: acts on the page below, not a no-op.
     await page.locator('.member-card').first().click();
     await expect(page.locator('#profile-view')).toHaveClass(/active/, { timeout: 20000 });
+    await openFold(page.locator('#prof-actions'));
     await page.getByRole('button', { name: 'Profili düzenle' }).click();
     await expect(page.locator('#modal-member')).toBeVisible();
     await page.locator('#modal-member .close').click();
@@ -84,7 +85,7 @@ test.describe('back button', () => {
     await stillThere(page, url);
 
     await page.locator('[data-portal-tab="workouts"]').click();
-    await page.locator('.member-portal-list li', { hasText: title }).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
+    await (await openFold(page.locator('[data-portal-section="workouts"] .fold', { hasText: title }))).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
     await expect(page.locator('#member-session')).toBeVisible();
     await page.goBack();
     await expect(page.locator('#member-session')).toBeHidden();

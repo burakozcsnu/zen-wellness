@@ -1,5 +1,5 @@
 // New client onboarding ("Akıllı Değerlendirme") with the KVKK consent step, checked from the screen down to the database.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest, fileExists } = require('../helpers/api');
 
 const NEW_EMAIL = process.env.ZEN_TESTDB_NEWCLIENT_EMAIL;
@@ -113,7 +113,8 @@ test.describe('onboarding wizard with KVKK consent', () => {
         await expect(page.locator('.member-card').first()).toBeVisible({ timeout: 20000 });
         await page.evaluate(id => window.openProfile(id), memberId);
       }
-      const controls = page.locator(role === 'client' ? '#member-portal .photo-controls' : '#prof-photo .photo-controls');
+      const controls = page.locator(role === 'client' ? '#member-portal .photo-controls' : '#prof-actions .photo-controls');
+      await openFold(page.locator(role === 'client' ? '[data-fold="foto"]' : '#prof-actions'));
       await expect(controls).toBeVisible({ timeout: 20000 });
       const before = await stored();
       await controls.locator('input').setInputFiles(PHOTO);

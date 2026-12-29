@@ -1,6 +1,6 @@
 // Client portal on a phone: the section tabs are a bottom bar that never hides content, the pending button or the
 // toasts. On desktop the bar stays a normal row. Notch insets are simulated by rewriting the CSS function that reads them.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 // The service worker would answer style.css from its cache, past the page.route rewrite below.
 test.use({ serviceWorkers: 'block' });
 const { env, signIn, rest } = require('../helpers/api');
@@ -18,7 +18,7 @@ test.describe('client portal bottom bar', () => {
     [{ id: memberId }] = await rest(admin, 'GET', `uyeler?select=id&email=eq.${encodeURIComponent(env.clientEmail)}`);
     // A workout gives the offline tick (the queued change for the pending button) something to act on.
     [{ id: workoutId }] = await rest(admin, 'POST', 'antrenmanlar', {
-      id: stamp, member_id: memberId, tarih: '2099-12-30', sablon: `E2E Bar ${stamp}`,
+      id: stamp, member_id: memberId, tarih: new Date().toLocaleDateString('en-CA'), sablon: `E2E Bar ${stamp}`,
       setler: JSON.stringify([{ ad: 'E2E Squat', set_no: 1, weight: '60', reps: '8', sure: '', tip: 'Normal', tempo: '', rest_seconds: 30, rpe: null }]), rest_seconds: 30
     });
   });
@@ -155,7 +155,7 @@ test.describe('client portal bottom bar', () => {
     test('the session screen covers the bar', async ({ page }) => {
       await open(page);
       await page.locator('[data-portal-tab="workouts"]').click();
-      await page.locator('.member-portal-list li', { hasText: `E2E Bar ${stamp}` }).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
+      await (await openFold(page.locator('[data-portal-section="workouts"] .fold', { hasText: `E2E Bar ${stamp}` }))).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
       await expect(page.locator('#member-session')).toBeVisible();
       const b = await bar(page).boundingBox();
       const topmost = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('#member-session') !== null, [b.x + 10, b.y + b.height / 2]);

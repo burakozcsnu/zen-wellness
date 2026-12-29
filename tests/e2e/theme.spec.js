@@ -1,6 +1,6 @@
 // Light theme ("gym-bright"): follows the system by default, the toggle cycles and persists, no flash on load,
 // charts follow the theme, and every visible text and control reaches WCAG AA contrast, measured from the real rendered colours.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest } = require('../helpers/api');
 
 const stamp = Date.now();
@@ -168,6 +168,7 @@ test.describe('light theme: measured contrast and charts', () => {
     await page.waitForFunction(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2) !== document.documentElement);
   };
   const expectAa = async (page, where, scope, atLeast = 6) => {
+    await page.evaluate(() => document.querySelectorAll('.fold').forEach(row => { row.open = true; })); // rows are read opened
     await settle(page);
     const { measured, failures } = await audit(page, scope);
     expect(measured, `${where}: nothing was measured`).toBeGreaterThanOrEqual(atLeast);
@@ -259,7 +260,7 @@ test.describe('light theme: measured contrast and charts', () => {
       await expectAa(page, `client tab ${tab}`);
     }
     await page.locator('[data-portal-tab="workouts"]').click();
-    await page.locator('.member-portal-list li', { hasText: `${names.workout} C` }).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
+    await (await openFold(page.locator('[data-portal-section="workouts"] .fold', { hasText: `${names.workout} C` }))).getByRole('button', { name: 'Antrenmanı Başlat' }).click();
     await expect(page.locator('#member-session')).toBeVisible();
     await page.waitForTimeout(400);
     await expectAa(page, 'session screen', '#member-session');

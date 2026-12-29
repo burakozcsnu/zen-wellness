@@ -1,5 +1,5 @@
 // What a client does in their own portal, from the button to the database: tick exercises, confirm attendance, notification opt-in.
-const { test, expect, login } = require('./fixtures');
+const { test, expect, login, openFold } = require('./fixtures');
 const { env, signIn, rest } = require('../helpers/api');
 
 const today = () => new Date().toLocaleDateString('en-CA'); // same local date the app uses
@@ -69,7 +69,7 @@ test.describe('client portal actions', () => {
 
     const gun = today(), report = { islem: 'antrenman', id: workoutId, gun };
     await expect.poll(() => told).toEqual([report]); // the function pushes only when every exercise is ticked; unticking says nothing
-    const buttons = page.locator('.member-exercise-item', { hasText: 'E2E Antrenman' }).getByRole('button');
+    const buttons = page.locator('[data-portal-section="workouts"] .fold', { hasText: 'E2E Antrenman' }).locator('.member-exercise-item').getByRole('button');
     for (let index = 0, count = await buttons.count(); index < count; index++) {
       await buttons.nth(index).click();
       await expect(buttons.nth(index)).toHaveText('Tamamlandı ✓');
@@ -158,10 +158,14 @@ test.describe('client portal actions', () => {
     await login(page, 'user', env.clientEmail, env.clientPassword);
     await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
     await page.locator('[data-portal-tab="workouts"]').click();
-    const row = title => page.locator('.member-portal-list li').filter({ has: page.locator('strong', { hasText: new RegExp(`^${title}$`) }) }).filter({ hasNot: page.locator('small') });
-    await expect(row('E2E Antrenman').getByRole('button')).toHaveText('Antrenmanı Başlat');
-    await expect(row(`${name} yarım`).getByRole('button')).toHaveText('Devam Et');
-    await expect(row(name)).toBeVisible();
+    const row = title => page.locator('[data-portal-section="workouts"] .fold').filter({ has: page.locator('summary strong', { hasText: new RegExp(`^${title}$`) }) });
+    const start = title => row(title).locator('.session-start');
+    await expect(start('E2E Antrenman')).toHaveText('Antrenmanı Başlat');
+    await expect(start(`${name} yarım`)).toHaveText('Devam Et');
+    // The one before it is history: a closed row that opens to its sets, with nothing to start or tick.
+    await expect(row(name).getByText('60 kg × 8')).toBeHidden();
+    await openFold(row(name));
+    await expect(row(name).getByText('60 kg × 8')).toBeVisible();
     await expect(row(name).getByRole('button')).toHaveCount(0);
 
     await page.evaluate(() => window.selectMemberPortalTab('measurements'));
@@ -181,6 +185,28 @@ test.describe('client portal actions', () => {
     expect(problems).toEqual([]);
   });
 
+  test('Beslenme: the newest plan is open with its meals and foods, older ones open on a tap; Bugün keeps its extras closed', async ({ page, problems }) => {
+    const stamp = Date.now();
+    const meal = (ogun_adi, ad, kalori) => ({ ogun_adi, ad, porsiyon: '100 g', miktar: 2, kalori, protein: 10, karbonhidrat: 20, yag: 5 });
+    for (const [id, tarih, food] of [[stamp, '2099-12-30', 'E2E Yulaf'], [stamp + 1, '2099-12-29', 'E2E Pilav']]) {
+      await rest(admin, 'POST', 'beslenme_planlari', { id, member_id: memberId, tarih, plan_adi: `E2E Plan ${id}`, ogunler: JSON.stringify([meal('Kahvaltı', food, 300), meal('Akşam', 'E2E Somon', 400)]) });
+      created.push(['beslenme_planlari', id]);
+    }
+    await login(page, 'user', env.clientEmail, env.clientPassword);
+    await expect(page.getByText('Hoş geldiniz')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Profil fotoğrafı')).toBeVisible();
+    await expect(page.locator('#member-portal .photo-controls')).toBeHidden();
+    await page.locator('[data-portal-tab="nutrition"]').click();
+    const plan = id => page.locator('[data-portal-section="nutrition"] .fold', { hasText: `E2E Plan ${id}` });
+    await expect(plan(stamp).locator('summary')).toContainText('700 kcal');
+    await expect(plan(stamp).getByText('E2E Yulaf')).toBeVisible();
+    await expect(plan(stamp).locator('.fold-meal li').first()).toContainText('2 × 100 g');
+    await expect(plan(stamp + 1).getByText('E2E Pilav')).toBeHidden();
+    await openFold(plan(stamp + 1));
+    await expect(plan(stamp + 1).getByText('E2E Pilav')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
   test('Belgeler: the client uploads a document, sees it in the list and opens it; other file types are refused', async ({ page, problems }) => {
     const name = `E2E Belge ${Date.now()}`;
     const announced = [];
@@ -192,6 +218,7 @@ test.describe('client portal actions', () => {
     await page.locator('[data-portal-tab="documents"]').click();
     const section = page.locator('[data-portal-section="documents"]');
     const send = async (file, mimeType) => {
+      await openFold(section.locator('.fold'));
       await section.getByLabel('Belge adı').fill(name);
       await section.getByLabel('Dosya').setInputFiles({ name: file, mimeType, buffer: Buffer.from('%PDF-1.4 e2e') });
       await section.getByRole('button', { name: 'Belge Yükle' }).click();
@@ -227,6 +254,7 @@ test.describe('client portal actions', () => {
     await expect(page.locator('#modal-auth .contact-email')).toBeVisible();
     await expect(page.locator('#modal-auth .contact-email')).toHaveAttribute('href', address);
     await login(page, 'user', env.clientEmail, env.clientPassword);
+    await openFold(page.locator('.fold', { hasText: 'Bize ulaşın' }));
     const button = page.getByRole('link', { name: 'E-posta gönder' });
     await expect(button).toBeVisible({ timeout: 20000 });
     await expect(button).toHaveAttribute('href', address);
