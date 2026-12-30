@@ -36,7 +36,7 @@ test.describe('members-only sign-up', () => {
     await expect(page.locator('#auth-error')).toContainText('Başvurunuz alındı', { timeout: 15000 });
   };
 
-  test('application, approval, invitation link, first password, questionnaire', async ({ page, problems }) => {
+  test('application, approval, invitation link, first password, install page on a phone, questionnaire', async ({ page, problems }, testInfo) => {
     await applyInApp(page);
     const [saved] = await db('GET', `uyelik_basvurulari?email=eq.${email}`);
     expect(saved).toMatchObject({ ad_soyad: 'Deneme Aday', telefon: '0532 111 11 11', durum: 'bekliyor' });
@@ -76,6 +76,7 @@ test.describe('members-only sign-up', () => {
     await page.locator('#auth-email').fill(email);
     await page.locator('#auth-password').fill('Yeni-Parola-456');
     await page.locator('#modal-auth button[type="submit"]').click();
+    if (testInfo.project.name === 'phone') await page.getByRole('button', { name: 'Şimdi değil, ankete geç' }).click({ timeout: 20000 });
     await expect(page.locator('#member-assessment')).toBeVisible({ timeout: 20000 });
     const [member] = await db('GET', `uyeler?auth_user_id=eq.${userId}&select=ad_soyad,email`);
     expect(member).toEqual({ ad_soyad: 'Deneme Aday', email });

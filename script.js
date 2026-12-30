@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.157';
+    const APP_VERSION = '1.3.158';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -237,9 +237,63 @@
     window.addEventListener('beforeinstallprompt', event => {
         event.preventDefault();
         installPrompt = event;
+        if (installStepMember) return drawInstallStep();
         if (fromWebsite || document.body.classList.contains('portal-entered')) showInstallHint(fromWebsite);
     });
-    window.addEventListener('appinstalled', () => document.getElementById('ios-hint')?.remove());
+    window.addEventListener('appinstalled', () => {
+        document.getElementById('ios-hint')?.remove();
+        if (installStepMember) drawInstallStep(true);
+    });
+    // First login on a phone: installing the app comes before the survey, because the installed iPhone app has its own login and storage.
+    let installStepMember = null; // the client whose survey waits behind the page
+    let installStepSkipped = false; // the portal reloads by itself; ask once per page load
+    const closeInstallStep = () => {
+        installStepMember = null;
+        document.getElementById('install-step')?.setAttribute('hidden', '');
+    };
+    function drawInstallStep(installed = false) {
+        const steps = isIos ? [
+            `<strong>Paylaş</strong> simgesine <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M8 11H5v10h14V11h-3"/></svg> dokunun. Görünmüyorsa önce <strong>⋯</strong> menüsünü açın.`,
+            '<strong>Ana Ekrana Ekle</strong>\'yi <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM12 8v8m-4-4h8"/></svg> seçin.',
+            '<strong>Ekle</strong>\'ye basın.',
+            'Ana ekrandaki <strong>Zen Wellness</strong> simgesinden açıp e-postanız ve şifrenizle giriş yapın. Anket orada başlar.'
+        ] : [
+            'Tarayıcı menüsünü <strong>⋮</strong> açın.',
+            '<strong>Ana ekrana ekle</strong>\'ye veya <strong>Uygulamayı yükle</strong>\'ye dokunun.',
+            'Ana ekrandaki <strong>Zen Wellness</strong> simgesinden açın. Anket orada başlar.'
+        ];
+        const oneTap = !isIos && installPrompt;
+        document.getElementById('install-step-body').innerHTML = installed
+            ? '<p>Uygulama ana ekranınıza ekleniyor. Bitince <strong>Zen Wellness</strong> simgesinden açın. Anket orada başlar.</p>'
+            : oneTap ? '<p>Tek dokunuşla ana ekranınıza eklenir. Anket ve programınız orada sizi bekler.</p>'
+                : `<ol class="install-steps">${steps.map(step => `<li><span>${step}</span></li>`).join('')}</ol>
+                    ${isIos ? '<p>"Ana Ekrana Ekle" görünmüyorsa bu sayfayı Safari\'de açın.</p>' : ''}`;
+        document.getElementById('install-step-go').hidden = installed || !oneTap;
+    }
+    const startOnboarding = (member) => {
+        const phone = isIos || /Android/.test(navigator.userAgent);
+        if (!phone || isInstalled() || installStepSkipped) return window.showMemberAssessment(member);
+        const opening = !installStepMember;
+        installStepMember = member;
+        if (!opening) return; // a reload behind the open page changes nothing on it
+        document.getElementById('ios-hint')?.remove();
+        drawInstallStep();
+        document.getElementById('install-step').removeAttribute('hidden');
+        document.getElementById('install-step-title').focus();
+    };
+    window.installFromStep = async () => {
+        const prompt = installPrompt;
+        installPrompt = null; // the browser allows each prompt only once
+        prompt.prompt();
+        const choice = await prompt.userChoice;
+        if (installStepMember) drawInstallStep(choice?.outcome === 'accepted');
+    };
+    window.skipInstallStep = () => {
+        const member = installStepMember;
+        installStepSkipped = true;
+        closeInstallStep();
+        window.showMemberAssessment(member);
+    };
     if (fromWebsite) showInstallHint(true);
     const enterAdminPortal = () => {
         state.navHistory = ['members-view'];
@@ -280,6 +334,8 @@
     const notifyMember = (memberId, title, message) => createScheduleNotification({ memberId, action: 'updated', title, message });
     const exitAdminPortal = () => {
         endSelection();
+        closeInstallStep();
+        installStepSkipped = false;
         showStartScreen();
         state.navHistory = ['members-view'];
         portalTabTrail = [];
@@ -1834,7 +1890,7 @@
                     console.warn('Yerel depolama hatası (Kota aşımı vb.):', e);
                 }
             }
-            if (!member.degerlendirme_tamamlandi) window.showMemberAssessment(member);
+            if (!member.degerlendirme_tamamlandi) startOnboarding(member);
             if (status) status.textContent = 'Salt okunur danışan paneli';
         } catch (error) {
             if (userId && /Failed to fetch|Load failed|NetworkError|AbortError|TimeoutError|signal timed out|aborted/i.test(error?.message || String(error))) {

@@ -1623,7 +1623,7 @@ body,
     display: none;
 }
 .member-assessment-card {
-    width: min(94vw, 560px);
+    width: min(100%, 560px);
     max-height: min(90dvh, 760px);
     overflow-y: auto;
     padding: clamp(1.25rem, 4vw, 2rem);
@@ -1711,6 +1711,14 @@ body,
 .member-assessment-actions button {
     flex: 1;
 }
+.install-actions { flex-direction: column; }
+.install-actions button { flex: none; min-height: 48px; }
+.install-actions button[hidden] { display: none; }
+#install-step-title:focus { outline: none; } /* focused by script for screen readers, not a control */
+.install-steps { display: grid; gap: 0.9rem; margin: 1.15rem 0; padding: 0; list-style: none; counter-reset: step; }
+.install-steps li { display: flex; gap: 0.75rem; line-height: 1.5; counter-increment: step; }
+.install-steps li::before { content: counter(step); flex: 0 0 1.75rem; height: 1.75rem; display: grid; place-items: center; border: 1px solid var(--primary); border-radius: 50%; color: var(--primary); font-weight: 700; font-size: 0.85rem; }
+.install-steps svg { width: 1.35rem; height: 1.35rem; vertical-align: -0.3rem; fill: none; stroke: var(--primary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .assessment-admin-card {
     cursor: pointer;
 }

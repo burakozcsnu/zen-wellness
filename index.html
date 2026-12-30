@@ -57,9 +57,9 @@
         }, 8000);
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.157">
-    <script src="vendor/supabase.js?v=1.3.157"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.157"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.158">
+    <script src="vendor/supabase.js?v=1.3.158"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.158"></script>
     </head>
 
     <body class="dark-theme">
@@ -176,6 +176,18 @@
             <label id="member-session-haptic" class="session-hidden" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
         </div>
     </section>
+    <div id="install-step" class="member-assessment" role="dialog" aria-modal="true" aria-labelledby="install-step-title" hidden>
+        <div class="member-assessment-card">
+            <div class="member-assessment-question">
+                <h2 id="install-step-title" tabindex="-1">Önce uygulamayı telefonunuza yükleyin</h2>
+                <div id="install-step-body"></div>
+            </div>
+            <div class="member-assessment-actions install-actions">
+                <button id="install-step-go" class="btn-primary" type="button" onclick="window.installFromStep()">Yükle</button>
+                <button class="btn-secondary" type="button" onclick="window.skipInstallStep()">Şimdi değil, ankete geç</button>
+            </div>
+        </div>
+    </div>
     <div id="member-assessment" class="member-assessment" hidden aria-hidden="true">
         <div class="member-assessment-card">
             <div class="member-assessment-progress">
@@ -1111,9 +1123,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.157"></script>
-    <script src="exercise-domain.js?v=1.3.157"></script>
-    <script src="script.js?v=1.3.157"></script>
+    <script src="data-service.js?v=1.3.158"></script>
+    <script src="exercise-domain.js?v=1.3.158"></script>
+    <script src="script.js?v=1.3.158"></script>
 </body>
 
 </html>

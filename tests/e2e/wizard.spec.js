@@ -47,11 +47,12 @@ test.describe('onboarding wizard with KVKK consent', () => {
     await rest(admin, 'DELETE', `olcumler?member_id=eq.${memberId}`);
   });
 
-  test('consent comes first, nothing is saved without it, and the receipt lands in Dökümanlar', async ({ page, problems }) => {
+  test('consent comes first, nothing is saved without it, and the receipt lands in Dökümanlar', async ({ page, problems }, testInfo) => {
     page.on('dialog', dialog => dialog.accept());
     const receiptsBefore = (await rest(admin, 'GET', `dokumanlar?select=id&member_id=eq.${memberId}&tip=eq.KVKK`)).length;
 
     await login(page, 'user', NEW_EMAIL, NEW_PASSWORD);
+    if (testInfo.project.name === 'phone') await page.getByRole('button', { name: 'Şimdi değil, ankete geç' }).click({ timeout: 20000 });
     await expect(page.locator('#member-assessment')).toBeVisible({ timeout: 20000 });
 
     // 1. After the welcome screen comes the consent text, and the client cannot skip it.
