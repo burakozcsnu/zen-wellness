@@ -149,7 +149,7 @@ const server = http.createServer((request, response) => {
       await page.evaluate(() => window.openProfile(1));
       await page.locator('#tab-analytics').waitFor();
       await page.waitForTimeout(800);
-      await page.evaluate(() => { document.getElementById('chart-cat').value = 'olcum'; window.loadMetricList(); document.getElementById('chart-sub-cat').value = 'weight'; window.updateChart(); });
+      await page.evaluate(() => { window.searchChart(''); document.querySelector('.exercise-results [data-key="weight"]').click(); });
       await page.locator('.chart-main').scrollIntoViewIfNeeded();
       await page.evaluate(() => document.querySelector('.chart-main').scrollIntoView({ block: 'center' }));
       await page.waitForTimeout(900);

@@ -6,7 +6,7 @@
 
  document.addEventListener('DOMContentLoaded', () => {
     // --- CACHE BUSTER ---
-    const APP_VERSION = '1.3.158';
+    const APP_VERSION = '1.3.159';
     const vTag = document.getElementById('version-tag');
     if (vTag) vTag.textContent = `v${APP_VERSION} - Zen Wellness Club`;
 
@@ -2387,7 +2387,6 @@
                 targetTab.style.display = 'block';
             }
             if (targetBtn) targetBtn.classList.add('active');
-            if(id === 'analytics') window.loadMetricList();
             if (id === 'payments') loadPaymentsSheet();
             refreshAll();
         });
@@ -2572,141 +2571,103 @@
     };
     window.showAllCoachRecords = () => { state.coachShowAllFor = state.activeMemberId; renderCoachInsights(); };
 
-    window.loadMetricList = () => {
-        const cat = document.getElementById('chart-cat').value;
-        const sub = document.getElementById('chart-sub-cat');
-        if (!sub) return;
-        sub.innerHTML = '<option value="">Seçin...</option>';
-        if(cat === 'olcum' || cat === 'testler') {
-            const bodyMeasurementKeys = new Set([
-                'weight', 'fat', 'neck', 'chest', 'waist', 'basen',
-                'sol_onkol', 'sag_onkol', 'l_arm', 'r_arm',
-                'l_bacak', 'r_bacak', 'l_kalf', 'r_kalf'
-            ]);
-            const bodyMeasurements = MEASUREMENT_FIELDS.filter(field => bodyMeasurementKeys.has(field.key));
-            const testMeasurements = MEASUREMENT_FIELDS.filter(field => !bodyMeasurementKeys.has(field.key));
-
-            if (cat === 'olcum') {
-                sub.innerHTML += `<optgroup label="Vücut Ölçümleri">
-                    ${bodyMeasurements.map(field => `<option value="${field.key}">${field.label}</option>`).join('')}
-                </optgroup>`;
-                sub.innerHTML += `<optgroup label="Test Değerleri">
-                    ${testMeasurements.map(field => `<option value="${field.key}">${field.label}</option>`).join('')}
-                </optgroup>`;
-            } else {
-                sub.innerHTML += `<optgroup label="Test Değerleri">
-                    ${testMeasurements.map(field => `<option value="${field.key}">${field.label}</option>`).join('')}
-                </optgroup>`;
-            }
-        } else if (cat === 'beslenme') {
-            [['kalori', 'Toplam Kalori'], ['protein', 'Protein (g)'], ['karbonhidrat', 'Karbonhidrat (g)'], ['yag', 'Yağ (g)']].forEach(m => {
-                sub.innerHTML += `<option value="${m[0]}">${m[1]}</option>`;
-            });
-        } else {
-            const myW = state.workouts.filter(w => w.member_id == state.activeMemberId);
-            const exercises = [...new Set(myW.flatMap(w => {
-                const sets = window.safeJSONParse(w.setler, []);
-                return sets.map(s => s.ad);
-            }))];
-            exercises.forEach(ex => sub.innerHTML += `<option value="${ex}">${ex}</option>`);
-        }
+    // Everything that can be charted for the open client: only what has data, in the order of the list.
+    const MEASURES = { weight: ['En ağır set', ' kg'], reps: ['En çok tekrar', ' tekrar'], seconds: ['En uzun süre', ' sn'] };
+    const chartParameters = () => {
+        const own = rows => rows.filter(row => row.member_id == state.activeMemberId).sort((a, b) => new Date(a.tarih) - new Date(b.tarih));
+        const measurements = own(state.measurements);
+        const plans = own(state.diets).map(diet => ({ date: diet.tarih, totals: mealTotals(window.safeJSONParse(diet.ogunler, [])) }));
+        return [
+            ...window.TrainerProExerciseDomain.exerciseProgress(own(state.workouts)).sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+                .map(({ key, name, measure, points }) => ({ key: `egzersiz:${key}`, group: 'Egzersizler', label: name, note: MEASURES[measure][0], unit: MEASURES[measure][1], better: 'higher', points })),
+            ...MEASUREMENT_FIELDS.filter(field => field.key !== 'yas').map(field => ({
+                key: field.key, group: TEST_KEYS.includes(field.key) ? 'Test Değerleri' : 'Vücut Ölçümleri', label: field.label, unit: field.unit, better: field.better,
+                points: measurements.filter(row => measurementTaken(row, field)).map(row => ({ date: row.tarih, value: parseFloat(row[field.key]) }))
+            })),
+            ...[['tCal', 'Toplam Kalori', ' kcal'], ['tPro', 'Protein', ' g'], ['tCarb', 'Karbonhidrat', ' g'], ['tFat', 'Yağ', ' g']].map(([key, label, unit]) => ({
+                key, group: 'Beslenme', label, unit, points: plans.filter(plan => plan.totals[key] > 0).map(plan => ({ date: plan.date, value: Number(plan.totals[key].toFixed(1)) }))
+            }))
+        ].filter(item => item.points.length);
     };
+    let chartKey = null;
+    const chartParameter = list => list.find(item => item.key === chartKey) || list[0];
+    window.searchChart = (keyword) => {
+        const input = document.getElementById('chart-search'), results = input.nextElementSibling;
+        const list = chartParameters(), chosen = chartParameter(list);
+        const found = list.filter(item => window.TrainerProExerciseDomain.matchesSearch(`${item.label} ${item.group}`, keyword));
+        results.innerHTML = found.map((item, index) => `${item.group === found[index - 1]?.group ? '' : `<p class="picker-group">${item.group}</p>`}
+            <button type="button" data-key="${escapeHtml(item.key)}"${item === chosen ? ' aria-current="true"' : ''} onclick="window.pickChart(this)">${escapeHtml(item.label)}</button>`).join('') || '<p>Sonuç bulunamadı.</p>';
+        results.scrollTop = 0;
+        const opening = results.hidden;
+        results.hidden = false;
+        if (opening) input.parentElement.scrollIntoView({ block: 'start' }); // room for the list, also above a phone's keyboard
+    };
+    window.pickChart = (button) => {
+        const results = button.parentElement, input = results.previousElementSibling;
+        chartKey = button.dataset.key;
+        if (results.contains(document.activeElement)) input.focus(); // chosen with the keyboard: stay on the box
+        else input.blur(); // closes a phone's keyboard, which covers the chart
+        results.hidden = true;
+        window.updateChart();
+        input.value = chartParameter(chartParameters()).label;
+    };
+    // The box names the chart that is shown, also after a search that was left without choosing.
+    window.resetChartSearch = () => { document.getElementById('chart-search').value = chartParameter(chartParameters())?.label ?? ''; };
 
     window.addEventListener('zen-theme', () => { if (chartObj && document.getElementById('mainChart')) window.updateChart(); });
     window.updateChart = () => {
-        const cat = document.getElementById('chart-cat').value;
-        const metric = document.getElementById('chart-sub-cat').value;
         const chartCanvas = document.getElementById('mainChart');
-        const description = document.getElementById('chart-description');
-        if (!chartCanvas || !metric) {
-            if (description) description.innerText = 'Bir parametre seçerek değişimi inceleyin.';
+        if (!chartCanvas) return;
+        const chosen = chartParameter(chartParameters());
+        const search = document.getElementById('chart-search'), description = document.getElementById('chart-description');
+        if (document.activeElement !== search) search.value = chosen?.label ?? '';
+        search.closest('.analytics-sidebar').hidden = !chosen;
+        chartCanvas.parentElement.hidden = !chosen;
+        if (chartObj) chartObj.destroy();
+        chartObj = null;
+        if (!chosen) {
+            description.innerText = 'Henüz grafik için veri yok.';
             return;
         }
-
-        const ctx = chartCanvas.getContext('2d');
-        let labels = [], data = [], chartDeltas = [];
-
-        if(cat === 'olcum' || cat === 'testler') {
-            const myM = state.measurements.filter(m => m.member_id == state.activeMemberId).sort((a,b)=>new Date(a.tarih)-new Date(b.tarih));
-            labels = myM.map(m => new Date(m.tarih).toLocaleDateString('tr-TR'));
-            data = myM.map(m => {
-                const value = parseFloat(m[metric]);
-                return Number.isFinite(value) ? value : null;
-            });
-            chartDeltas = myM.map((m, index) => {
-                const previous = index > 0 ? myM[index - 1] : null;
-                return getMeasurementDelta(m, previous, metric);
-            });
-        } else if (cat === 'beslenme') {
-            const myD = state.diets.filter(d => d.member_id == state.activeMemberId).sort((a,b)=>new Date(a.tarih)-new Date(b.tarih));
-            myD.forEach(d => {
-                const meals = window.safeJSONParse(d.ogunler, []);
-                let total = 0;
-                meals.forEach(m => total += m[metric] || 0);
-                labels.push(new Date(d.tarih).toLocaleDateString('tr-TR'));
-                data.push(total);
-            });
-        } else {
-            const myW = state.workouts.filter(w => w.member_id == state.activeMemberId).sort((a,b)=>new Date(a.tarih)-new Date(b.tarih));
-            myW.forEach(w => {
-                const sets = window.safeJSONParse(w.setler, []);
-                const s = sets.find(s => s.ad === metric);
-                if(s) { labels.push(new Date(w.tarih).toLocaleDateString('tr-TR')); const weight = parseFloat(s.weight); data.push(Number.isFinite(weight) ? weight : null); }
-            });
-        }
-
-        if (chartObj) chartObj.destroy();
-        const measurementField = MEASUREMENT_FIELDS.find(field => field.key === metric);
-        const chartUnit = measurementField?.unit || '';
-        const chartLabel = measurementField?.label || metric.toUpperCase();
-        const validPoints = data.filter(value => Number.isFinite(value)).length;
-        const latestDelta = chartDeltas.length ? chartDeltas[chartDeltas.length - 1] : null;
-        if (description) {
-            description.innerText = validPoints === 0
-                ? `${chartLabel} için henüz veri bulunmuyor.`
-                : `${validPoints} kayıt · ${latestDelta === null ? 'İlk kayıt' : `Son değişim: ${formatDelta(latestDelta, chartUnit)}`}`;
-        }
-        // Green means better, red worse; metrics without an unambiguous direction stay neutral.
+        const { label, note, unit, better, points } = chosen;
+        // Every point is compared with the last real value before it; a workout without one is skipped.
+        let last = null;
+        const changes = points.map(point => {
+            if (point.value === null) return null;
+            const change = last && { delta: Number((point.value - last.value).toFixed(1)), sameLoad: (point.extra || 0) === (last.extra || 0) };
+            last = point;
+            return change;
+        });
+        const taken = points.filter(point => point.value !== null).length;
+        const latest = changes.filter(Boolean).pop();
+        description.innerText = [note, `${taken} kayıt`, latest ? `Son değişim: ${formatDelta(latest.delta, unit)}` : 'İlk kayıt'].filter(Boolean).join(' · ');
+        // Green means better, red worse; metrics without an unambiguous direction stay neutral, and so do repetitions or
+        // seconds done with another added weight than before.
         // Colours come from CSS variables so the chart follows the light/dark theme (redrawn on the 'zen-theme' event).
         const css = getComputedStyle(document.documentElement);
         const chartColor = name => css.getPropertyValue(name).trim();
-        const getPointColor = (delta, better) => {
-            if (!better || delta === null || delta === 0) return chartColor('--chart-base');
-            return (delta < 0) === (better === 'lower') ? chartColor('--chart-better') : chartColor('--chart-worse');
-        };
-        const better = cat === 'antrenman' ? 'higher' : (cat === 'olcum' || cat === 'testler') ? measurementField?.better : null;
-        // Workout points are compared with the last real value; a set without weight is skipped.
-        let lastWeight = null;
-        const colourDeltas = cat === 'antrenman' ? data.map(value => {
-            if (!Number.isFinite(value)) return null;
-            const delta = lastWeight === null ? null : value - lastWeight;
-            lastWeight = value;
-            return delta;
-        }) : chartDeltas;
-        const pointColors = data.map((_, i) => getPointColor(colourDeltas[i] ?? null, better));
+        const pointColors = changes.map(change => {
+            if (!better || !change?.delta || !change.sameLoad) return chartColor('--chart-base');
+            return (change.delta < 0) === (better === 'lower') ? chartColor('--chart-better') : chartColor('--chart-worse');
+        });
 
-        chartObj = new Chart(ctx, {
+        chartObj = new Chart(chartCanvas.getContext('2d'), {
             type: 'line',
-            data: { labels, datasets: [{ label: chartLabel, data, borderColor: chartColor('--chart-base'), pointBackgroundColor: pointColors, pointBorderColor: chartColor('--chart-point-border'), pointRadius: 4, tension: 0.4, fill: true, backgroundColor: chartColor('--chart-fill') }] },
+            data: { labels: points.map(point => new Date(point.date).toLocaleDateString('tr-TR')), datasets: [{ label: `${label} (${unit.trim()})`, data: points.map(point => point.value), borderColor: chartColor('--chart-base'), pointBackgroundColor: pointColors, pointBorderColor: chartColor('--chart-point-border'), pointRadius: 4, tension: 0.4, fill: true, backgroundColor: chartColor('--chart-fill') }] },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
                     x: { ticks: { color: chartColor('--chart-tick') }, grid: { color: chartColor('--chart-grid') } },
-                    y: { ticks: { color: chartColor('--chart-tick') }, grid: { color: chartColor('--chart-grid') } }
+                    y: { ticks: { color: chartColor('--chart-tick'), ...(/sn|tekrar/.test(unit) && { precision: 0 }) }, grid: { color: chartColor('--chart-grid') } }
                 },
                 plugins: {
                     tooltip: {
                         callbacks: {
-                            label: (context) => {
-                                const value = context.parsed.y;
-                                const valueText = Number.isFinite(value) ? `${value}${chartUnit}` : '--';
-                                if (cat !== 'olcum' && cat !== 'testler') return `${chartLabel}: ${valueText}`;
-                                const delta = chartDeltas[context.dataIndex];
-                                return [
-                                    `${chartLabel}: ${valueText}`,
-                                    `Değişim: ${formatDelta(delta, chartUnit)}`
-                                ];
+                            label: ({ dataIndex }) => {
+                                const { value, extra } = points[dataIndex];
+                                return [`${label}: ${value}${unit}${extra ? ` (+${extra} kg)` : ''}`,
+                                    `Değişim: ${formatDelta(changes[dataIndex]?.delta ?? null, unit)}`];
                             }
                         }
                     }

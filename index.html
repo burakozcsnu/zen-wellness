@@ -57,9 +57,9 @@
         }, 8000);
     })();
     </script>
-    <link rel="stylesheet" href="style.css?v=1.3.158">
-    <script src="vendor/supabase.js?v=1.3.158"></script>
-    <script src="vendor/chart.umd.min.js?v=1.3.158"></script>
+    <link rel="stylesheet" href="style.css?v=1.3.159">
+    <script src="vendor/supabase.js?v=1.3.159"></script>
+    <script src="vendor/chart.umd.min.js?v=1.3.159"></script>
     </head>
 
     <body class="dark-theme">
@@ -431,17 +431,16 @@
                                     <span class="eyebrow">İLERLEME</span>
                                     <h2>Gelişim grafiği</h2>
                                 </div>
-                                <p id="chart-description">Bir parametre seçerek değişimi inceleyin.</p>
+                                <p id="chart-description"></p>
                             </div>
                             <div class="analytics-sidebar">
-                                <h3>Parametreler</h3>
-                                                                <select id="chart-cat" onchange="loadMetricList()">
-                                    <option value="olcum">Vücut Ölçümleri</option>
-                                                                    <option value="testler">Test Değerleri</option>
-                                                                    <option value="antrenman">Egzersiz Performansı</option>
-                                                                    <option value="beslenme">Beslenme (Makrolar)</option>
-                                                                </select>
-                                <select id="chart-sub-cat" onchange="updateChart()"></select>
+                                <h3>Parametre</h3>
+                                <div class="exercise-picker">
+                                    <input type="text" id="chart-search" class="w-full" aria-label="Parametre ara" placeholder="Parametre ara..." autocomplete="off"
+                                        onfocus="this.select(); searchChart('')" onclick="if (this.nextElementSibling.hidden) searchChart('')" oninput="searchChart(this.value)"
+                                        onblur="resetChartSearch()" onkeydown="exerciseSearchKey(event)">
+                                    <div class="exercise-results" onmousedown="event.preventDefault()" hidden></div>
+                                </div>
                             </div>
                             <div class="chart-main"><canvas id="mainChart"></canvas></div>
                         </div>
@@ -1123,9 +1122,9 @@
         </div>
     </div>
 
-    <script src="data-service.js?v=1.3.158"></script>
-    <script src="exercise-domain.js?v=1.3.158"></script>
-    <script src="script.js?v=1.3.158"></script>
+    <script src="data-service.js?v=1.3.159"></script>
+    <script src="exercise-domain.js?v=1.3.159"></script>
+    <script src="script.js?v=1.3.159"></script>
 </body>
 
 </html>

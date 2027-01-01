@@ -370,3 +370,21 @@ test('trained days per client: finished workouts and ticked exercises, over a ye
     [{ member_id: 1, completed: true, completion_date: '2026-12-31' }, { member_id: 2, completed: false, completion_date: '2026-12-31' }, { member_id: '3', completed: true, completion_date: '2026-12-28' }]);
   assert.deepEqual([...days].map(([id, set]) => [id, [...set]]), [['1', ['2026-12-31']], ['3', ['2026-12-28']]]); // 01:30 in Istanbul is already the 31st
 });
+
+test('exerciseProgress measures a hold by time, a bodyweight set by repetitions, a loaded set by weight', () => {
+  const body = { weight: '', vucut: true, sure: '' };
+  const progress = plain(d.exerciseProgress([
+    { tarih: '2026-12-01', setler: [{ ad: 'Plank', ...body, reps: '1', sure: '30' }, { ad: 'Plank', ...body, reps: '1', sure: '40' }, { ad: 'Squat', weight: '60', reps: '8' },
+      { ad: 'Squat', weight: '70,5', reps: '3' }, { ad: 'Barfiks', ...body, reps: '8' }, { ad: 'Duvar', weight: '20', reps: '5', sure: '45', tip: 'İzometrik' }, { ad: 'Boş', weight: '', reps: '' }] },
+    { tarih: '2026-12-08', setler: [{ ad: 'plank ', ...body, weight: '10', reps: '1', sure: '35' }, { ad: 'Squat', weight: '', reps: '20' }, { ad: 'Barfiks', ...body, weight: '5', reps: '6' }] },
+    { tarih: '2026-12-09', setler: '{oops' }
+  ]));
+  const points = (...list) => list.map(([date, value, extra = 0]) => ({ date: `2026-12-${date}`, value, extra }));
+  assert.deepEqual(progress, [
+    { key: 'plank', name: 'Plank', measure: 'seconds', points: points(['01', 40], ['08', 35, 10]) },
+    { key: 'squat', name: 'Squat', measure: 'weight', points: points(['01', 70.5], ['08', null]) },
+    { key: 'barfiks', name: 'Barfiks', measure: 'reps', points: points(['01', 8], ['08', 6, 5]) },
+    { key: 'duvar', name: 'Duvar', measure: 'seconds', points: points(['01', 45, 20]) }
+  ]);
+  assert.deepEqual(plain(d.exerciseProgress(null)), []);
+});

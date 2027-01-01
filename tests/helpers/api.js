@@ -7,7 +7,10 @@ async function signIn(email, password) {
   const response = await fetch(`${env.url}/auth/v1/token?grant_type=password`, {
     method: 'POST', headers: { apikey: env.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password })
   });
-  const body = await response.json();
+  // Not JSON means a gateway answered instead of the login service: name the status and the page, never a token.
+  const text = await response.text();
+  let body;
+  try { body = JSON.parse(text); } catch { throw new Error(`login answered HTTP ${response.status}, not JSON (server ${response.headers.get('server')}, retry-after ${response.headers.get('retry-after')}): ${text.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 300)}`); }
   if (!body.access_token) throw new Error(`login failed (HTTP ${response.status})`);
   return body.access_token;
 }

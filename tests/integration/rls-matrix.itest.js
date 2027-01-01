@@ -73,14 +73,7 @@ const UPDATE = {
   push_reminder_deliveries: { reminder_type: 'hour-before' }, schedule_notifications: { message: 'itest2' }
 };
 
-async function signIn(email, password) {
-  const response = await fetch(`${env.url}/auth/v1/token?grant_type=password`, {
-    method: 'POST', headers: { apikey: env.publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password })
-  });
-  const body = await response.json();
-  assert.ok(body.access_token, `login failed for a test account (HTTP ${response.status})`);
-  return body.access_token;
-}
+const { signIn } = require('../helpers/api');
 
 const call = (token, method, table, { query = '', body } = {}) =>
   fetch(`${env.url}/rest/v1/${table}${query}`, {

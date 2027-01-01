@@ -63,7 +63,7 @@ a.profile-edit-btn { display: inline-flex; align-items: center; justify-content:
     margin-bottom: 0.25rem;
 }
 .chart-intro p {
-    max-width: 240px;
+    max-width: 420px;
 }
 .member-card {
     min-height: 190px;
@@ -266,6 +266,9 @@ canvas#mainChart {
 .exercise-results button { display: block; width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; text-align: left; color: var(--text); background: transparent; border: 0; border-bottom: 1px solid var(--border-soft); cursor: pointer; }
 .exercise-results button:hover, .exercise-results button:focus { background: var(--border-soft); }
 .exercise-results p { margin: 0; padding: 0.75rem; color: var(--text-dim); }
+.analytics-sidebar[hidden], .chart-main[hidden] { display: none; }
+.exercise-results .picker-group { padding: 0.75rem 0.75rem 0.25rem; font-size: 0.75rem; font-weight: 700; }
+.exercise-results [aria-current] { color: var(--primary); font-weight: 700; }
 .form-group .bodyweight-toggle { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; margin: 0; cursor: pointer; }
 .form-group .bodyweight-toggle input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--primary); }
 
@@ -838,12 +841,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
     gap: 1rem;
 }
 .analytics-sidebar {
-    grid-template-columns: minmax(160px, 0.7fr) minmax(220px, 1fr) minmax(220px, 1fr);
+    grid-template-columns: auto 1fr;
 }
 .analytics-sidebar h3 {
     margin: 0;
 }
-.analytics-sidebar select {
+.analytics-sidebar input {
     min-height: 44px;
 }
 .profile-tabs-nav {
@@ -1123,7 +1126,7 @@ body.member-portal-active > .app-wrapper {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     }
     .analytics-sidebar {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: 1fr;
     }
     .analytics-sidebar h3 {
         grid-column: 1 / -1;

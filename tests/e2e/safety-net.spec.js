@@ -139,7 +139,7 @@ test.describe('visible errors', () => {
 test.describe('version tag', () => {
   test('shows the real app version', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('#version-tag')).toHaveText('v1.3.158 - Zen Wellness Club');
+    await expect(page.locator('#version-tag')).toHaveText('v1.3.159 - Zen Wellness Club');
   });
 });
 
@@ -160,15 +160,19 @@ test.describe('chart point colours', () => {
     if (memberId) await rest(admin, 'DELETE', `uyeler?id=eq.${memberId}`).catch(() => {});
   });
 
+  const pick = async (page, key) => {
+    await page.locator('#chart-search').click();
+    await page.locator(`.exercise-results [data-key="${key}"]`).click();
+    await expect(page.locator('.analytics-sidebar .exercise-results')).toBeHidden();
+  };
   const colours = async (page, metric) => {
-    await page.locator('#chart-sub-cat').selectOption(metric);
+    await pick(page, metric);
     return page.evaluate(() => Chart.getChart(document.getElementById('mainChart')).data.datasets[0].pointBackgroundColor);
   };
 
   test('green means better: body fat down is green, up is red; weight has no direction', async ({ page }) => {
     await login(page, 'admin', env.adminEmail, env.adminPassword);
     await page.locator('.member-card', { hasText: `E2E Grafik ${stamp}` }).click({ timeout: 20000 });
-    await page.locator('#chart-cat').selectOption('olcum');
     expect(await colours(page, 'fat')).toEqual([BASE, BETTER, WORSE]);
     expect(await colours(page, 'weight')).toEqual([BASE, BASE, BASE]);
   });
@@ -184,14 +188,56 @@ test.describe('chart point colours', () => {
     try {
       await login(page, 'admin', env.adminEmail, env.adminPassword);
       await page.locator('.member-card', { hasText: `E2E Grafik ${stamp}` }).click({ timeout: 20000 });
-      await page.locator('#chart-cat').selectOption('antrenman');
-      await page.locator('#chart-sub-cat').selectOption('E2E Grafik Hareket');
+      await pick(page, 'egzersiz:e2e grafik hareket');
       const chart = await page.evaluate(() => {
         const dataset = Chart.getChart(document.getElementById('mainChart')).data.datasets[0];
         return { data: dataset.data, colours: dataset.pointBackgroundColor };
       });
       expect(chart.data).toEqual([50, 60, null, 55]);
       expect(chart.colours).toEqual([BASE, BETTER, BASE, WORSE]);
+    } finally {
+      await rest(admin, 'DELETE', `antrenmanlar?id=in.(${ids.join(',')})`).catch(() => {});
+    }
+  });
+
+  test('the list holds only what the client has, can be searched, and charts holds in seconds and bodyweight sets in repetitions', async ({ page, problems }, testInfo) => {
+    const ids = [1, 2].map(n => stamp + 200 + n);
+    const set = (ad, more) => ({ ad, set_no: 1, weight: '', vucut: true, reps: '1', sure: '', tip: 'Normal', ...more });
+    const rows = [['30', '8', 40], ['45', '12', 10]].map(([sure, reps, ago], i) => ({
+      id: ids[i], member_id: memberId, tarih: day(ago), sablon: 'E2E Süre',
+      setler: [set('E2E Plank', { sure: '20' }), set('E2E Plank', { sure }), set('E2E Şınav', { reps }), set('E2E Boş', { reps: '' })]
+    }));
+    await rest(admin, 'POST', 'antrenmanlar', rows);
+    try {
+      await login(page, 'admin', env.adminEmail, env.adminPassword);
+      await page.locator('.member-card', { hasText: `E2E Grafik ${stamp}` }).click({ timeout: 20000 });
+      const search = page.locator('#chart-search'), results = page.locator('.analytics-sidebar .exercise-results'), note = page.locator('#chart-description');
+      await expect(search).toHaveValue('E2E Plank'); // the first one is charted without a choice
+      await expect(note).toHaveText('En uzun süre · 2 kayıt · Son değişim: +15 sn');
+      const values = () => page.evaluate(() => Chart.getChart(document.getElementById('mainChart')).data.datasets[0].data);
+      expect(await values()).toEqual([30, 45]);
+
+      await search.click();
+      await expect(results.locator('button')).toHaveText(['E2E Plank', 'E2E Şınav', 'Kilo', 'Yağ Oranı']);
+      await expect(results.locator('p')).toHaveText(['Egzersizler', 'Vücut Ölçümleri']);
+      await expect(results).toBeInViewport({ ratio: 0.99 });
+      await page.screenshot({ path: testInfo.outputPath('chart-list.png') });
+      await search.fill('sinav'); // without Turkish letters
+      await expect(results.locator('button')).toHaveText(['E2E Şınav']);
+      await search.press('Enter');
+      await expect(results).toBeHidden();
+      await expect(search).toHaveValue('E2E Şınav');
+      await expect(note).toHaveText('En çok tekrar · 2 kayıt · Son değişim: +4 tekrar');
+      expect(await values()).toEqual([8, 12]);
+      await page.screenshot({ path: testInfo.outputPath('chart-reps.png') });
+
+      await search.click();
+      await search.fill('bulunmayan');
+      await expect(results).toHaveText('Sonuç bulunamadı.');
+      await search.blur();
+      await expect(results).toBeHidden();
+      await expect(search).toHaveValue('E2E Şınav');
+      expect(problems.filter(text => /pageerror/i.test(String(text)))).toEqual([]);
     } finally {
       await rest(admin, 'DELETE', `antrenmanlar?id=in.(${ids.join(',')})`).catch(() => {});
     }

@@ -43,7 +43,7 @@ A Turkish-language progressive web app (PWA) for fitness and karate trainers. Tr
 | `supabase/functions/inbound-mail/` | Forwards mail sent to the club's domain to the owner. Not deployed by CI (see `docs/email.md`) |
 | `supabase/templates/` | Turkish login emails. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/membership/` | Members-only sign-up: applications, trainer's decision, invitation; also pushes to the trainer's phone (new document, session answer, finished workout). Public sign-up stays off in Supabase. Not deployed by CI (see `docs/email.md`) |
-| `supabase/functions/weekly-summary/` | Monday e-mail to clients (no health data) and its unsubscribe link. Not deployed by CI (see `docs/email.md`) |
+| `supabase/functions/weekly-summary/` | Monday e-mail to clients (no health data), holiday greetings by e-mail and push, and the unsubscribe link. Not deployed by CI (see `docs/email.md`) |
 | `supabase/functions/payments-sheet/` | Reads the trainer's Google Sheet (payments, attendance) live for one client, or an overview of ending packages, debts and the last week's attendance (trainer only); a client gets only their own remaining sessions; stores nothing. Not deployed by CI (see `docs/payments-sheet.md`) |
 | `website/` | Public website for `www.zensinop.live` (static). Not part of the app deploy; the app keeps its own address. |
 | `.supabase/migrate*.js` | Legacy migration scripts, run by CI against production. `migrate_auth.js` fails the deploy if any RLS policy allows anonymous or unconditional access. Each script is one transaction; `migrate_auth.js` also fails on any policy it did not create. |

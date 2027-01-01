@@ -122,3 +122,50 @@ test('one failed mail does not stop the others; only mailed clients are reminded
   failReminders = true;
   assert.deepEqual(await (await run()).json(), { sent: 2, failed: 1 }); // the mail went out all the same
 });
+
+const greet = (query, authorization = 'Bearer cron') => handler(new Request(`https://fn.example/?${query}`, { method: 'POST', headers: { authorization } }));
+
+test('greetings: nothing on an ordinary day, and only the cron secret starts them', async () => {
+  assert.deepEqual(await (await greet('greetings')).json(), { sent: 0, failed: 0, notified: 0 }); // 28 December
+  assert.equal((await greet('greetings=2027-03-09', 'Bearer wrong')).status, 401);
+  assert.equal(mails.length + reminders.length, 0);
+});
+
+test('greetings: every holiday has its own text, on the day it is in Türkiye', async t => {
+  t.mock.timers.setTime(Date.parse('2027-10-28T22:00:00Z')); // already 29 October in Türkiye
+  assert.equal((await (await greet('greetings')).json()).sent, 3);
+  assert.equal(mails[0].subject, 'Cumhuriyet Bayramımız kutlu olsun! 🇹🇷');
+  for (const [day, text] of [['2027-12-31', /Yeni yılınız/], ['2028-04-23', /23 Nisan/], ['2027-05-19', /19 Mayıs/], ['2027-08-30', /30 Ağustos/],
+    ['2027-03-09', /Ramazan Bayramınız/], ['2032-01-14', /Ramazan Bayramınız/], ['2027-05-16', /Kurban Bayramınız/], ['2032-03-22', /Kurban Bayramınız/]]) {
+    mails = [];
+    await greet(`greetings=${day}`);
+    assert.match(mails[0].text, text, day);
+  }
+  mails = [];
+  await greet('greetings=2028-03-09'); // last year's religious date is an ordinary day
+  assert.equal(mails.length, 0);
+});
+
+test('greetings: everyone with a login is notified; the mail skips the unsubscribed and carries a signed link', async () => {
+  optouts = [{ member_id: 2 }];
+  failFor = 'e@example.com';
+  assert.deepEqual(await (await greet('greetings=2027-08-30')).json(), { sent: 1, failed: 1, notified: 3 });
+  assert.ok(queries.some(url => url.includes('uyeler?') && url.includes('auth_user_id=not.is.null') && !url.includes('degerlendirme')));
+  const [mail] = mails;
+  assert.equal(mail.key, 'greeting-1-2027-08-30');
+  assert.match(mail.text, /^Merhaba <b>Ayşe,\n\n30 Ağustos Zafer Bayramı/);
+  assert.match(mail.html, /&#60;b&#62;Ayşe,/);
+  assert.match(linkOf(mail), /\?m=1&t=[0-9a-f]{64}$/);
+  const greetings = reminders[0];
+  assert.deepEqual(greetings.map(row => row.member_id), [1, 2, 3]);
+  // 30 August 2027 is a Monday: the weekly reminder of that morning must not hide the greeting.
+  assert.ok(greetings.every(row => row.id !== Date.parse('2027-08-30') + row.member_id));
+  failReminders = true;
+  assert.deepEqual(await (await greet('greetings=2027-08-30')).json(), { sent: 1, failed: 1, notified: 0 });
+});
+
+test('greetings: a test run mails one example to the trainer only', async () => {
+  assert.deepEqual(await (await greet('greetings=2027-03-09&test=1')).json(), { sent: 1, failed: 0, notified: 0 });
+  assert.deepEqual(mails.map(mail => [mail.to, mail.subject, mail.headers]), [['owner@example.com', '[TEST] İyi bayramlar!', undefined]]);
+  assert.equal(reminders.length, 0);
+});

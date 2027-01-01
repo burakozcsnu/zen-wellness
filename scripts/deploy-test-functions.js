@@ -1,4 +1,4 @@
-// Deploys the reminder, rest-alert and membership Edge Functions (plus a fake push service) to the TEST project, with throwaway keys.
+// Deploys the reminder, rest-alert, membership, payments-sheet and weekly-summary Edge Functions (plus a fake push service) to the TEST project, with throwaway keys.
 // Usage: node scripts/deploy-test-functions.js    (needs .env.test and a logged-in Supabase CLI; never touches production)
 const crypto = require('crypto');
 const fs = require('fs');
@@ -37,6 +37,7 @@ try {
   fs.cpSync(path.join(root, 'supabase', 'functions', 'membership'), path.join(functions, 'membership'), { recursive: true });
   // No SHEET_URL on the test project: the function answers "not connected".
   fs.cpSync(path.join(root, 'supabase', 'functions', 'payments-sheet'), path.join(functions, 'payments-sheet'), { recursive: true });
+  fs.cpSync(path.join(root, 'supabase', 'functions', 'weekly-summary'), path.join(functions, 'weekly-summary'), { recursive: true });
   fs.copyFileSync(path.join(root, 'tests', 'fixtures', 'fake-push', 'index.ts'), path.join(functions, 'fake-push', 'index.ts'));
   fs.writeFileSync(path.join(work, 'supabase', 'config.toml'), 'project_id = "zen-test"\n');
   const envFile = path.join(work, 'secrets.env');
@@ -48,6 +49,7 @@ try {
     `CRON_SECRET=${cronSecret}`,
     // Not a real key: the test project must never send mail.
     'RESEND_API_KEY=test',
+    'UNSUBSCRIBE_SECRET=test',
     'FORWARD_FROM=test@example.com',
     'FORWARD_TO=test@example.com'
   ].join('\n'));
@@ -58,7 +60,7 @@ try {
   };
   console.log('Setting test function secrets...');
   cli('secrets', 'set', '--env-file', envFile);
-  for (const name of ['send-schedule-reminders', 'rest-alert', 'membership', 'payments-sheet', 'fake-push']) {
+  for (const name of ['send-schedule-reminders', 'rest-alert', 'membership', 'payments-sheet', 'weekly-summary', 'fake-push']) {
     console.log(`Deploying ${name} to the test project...`);
     cli('functions', 'deploy', name, '--use-api', '--no-verify-jwt', '--workdir', work);
   }

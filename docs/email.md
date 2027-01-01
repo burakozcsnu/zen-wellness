@@ -61,3 +61,11 @@ Deploy: `npx supabase@2.122.1 functions deploy membership --project-ref mdcvljbb
 Each mailed client also gets a notification in the app (and as a push) that the mail is there, through `schedule_notifications`.
 
 To stop it, unschedule the job (`weekly-summary`).
+
+## Holiday greetings
+
+The same function called with `?greetings` sends a greeting on 31 December, 23 April, 19 May, 30 August, 29 October and the first day of the Ramazan and Kurban holidays; on any other day it does nothing. Everyone with a login gets a notification (and push); the mail skips those who unsubscribed, and unsubscribing stops the weekly summary too. Texts and dates are in `HOLIDAYS` in `supabase/functions/weekly-summary/index.ts`.
+
+- Schedule: pg_cron job `holiday-greetings`, every day at 07:00 UTC (10:00 in Türkiye), a POST like `weekly-summary` to `…/functions/v1/weekly-summary?greetings`. To stop it, unschedule that job.
+- See one first: `?greetings=2027-03-09&test=1` mails one `[TEST]` example to `FORWARD_TO`; no client is reached. Without `test=1` a date sends the real greeting.
+- **The two religious holidays are listed up to 2032** (their dates move every year). Add later years from Diyanet's calendar, `vakithesaplama.diyanet.gov.tr`.

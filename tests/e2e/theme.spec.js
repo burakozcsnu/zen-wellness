@@ -212,8 +212,9 @@ test.describe('light theme: measured contrast and charts', () => {
 
     // Chart: the colours come from the theme and are redrawn when it changes (no reload).
     await page.locator('#btn-tab-analytics').click();
-    await page.locator('#chart-cat').selectOption('olcum');
-    await page.locator('#chart-sub-cat').selectOption('fat');
+    await page.locator('#chart-search').click();
+    await expectAa(page, 'chart parameter list', '.analytics-sidebar .exercise-results', 2);
+    await page.locator('.exercise-results [data-key="fat"]').click();
     const chart = () => page.evaluate(() => {
       const c = Chart.getChart(document.getElementById('mainChart')), d = c.data.datasets[0];
       return { line: d.borderColor, points: d.pointBackgroundColor, tick: c.options.scales.x.ticks.color };

@@ -83,7 +83,8 @@
                     targetReps: parseNumber(older ? item.tekrar : item.reps),
                     targetSeconds: older ? null : parseNumber(item.sure),
                     restSeconds: parseNumber(item.rest_seconds),
-                    ...(item.vucut === true && { bodyweight: true }) // the weight is then only what was added (belt, vest)
+                    ...(item.vucut === true && { bodyweight: true }), // the weight is then only what was added (belt, vest)
+                    ...(item.tip === 'İzometrik' && { isometric: true })
                 });
             }
         });
@@ -243,6 +244,41 @@
         return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
     };
 
+    // What a set is measured by: a hold by its time, a loaded set by its weight, a bodyweight set by its repetitions.
+    const measureOf = set => {
+        const loaded = set.targetWeight > 0 && !set.bodyweight;
+        if (set.targetSeconds > 0 && (set.isometric || !loaded)) return 'seconds';
+        if (loaded) return 'weight';
+        return set.targetReps > 0 ? 'reps' : null;
+    };
+    // The trainer's chart: every exercise of the workouts (oldest first) in the measure most of its sets use, with the best set of
+    // each workout. A workout without such a set gives an empty point. `extra`: kg held or worn in a set that is not measured by weight.
+    const exerciseProgress = workouts => {
+        const exercises = new Map();
+        (workouts || []).forEach(workout => {
+            const inWorkout = new Map();
+            planSets(workout.setler).filter(set => set.exerciseName).forEach(set => {
+                const key = nameKey(set.exerciseName);
+                inWorkout.set(key, [...(inWorkout.get(key) || []), set]);
+            });
+            inWorkout.forEach((sets, key) => {
+                if (!exercises.has(key)) exercises.set(key, { key, name: sets[0].exerciseName, days: [] });
+                exercises.get(key).days.push({ date: workout.tarih, sets });
+            });
+        });
+        const valueOf = { weight: set => set.targetWeight, seconds: set => set.targetSeconds, reps: set => set.targetReps };
+        return [...exercises.values()].map(({ key, name, days }) => {
+            const used = days.flatMap(day => day.sets.map(measureOf));
+            const count = measure => used.filter(item => item === measure).length;
+            const measure = Object.keys(valueOf).reduce((best, item) => count(item) > count(best) ? item : best);
+            if (!count(measure)) return null;
+            return { key, name, measure, points: days.map(({ date, sets }) => {
+                const best = bestBy(sets.filter(set => measureOf(set) === measure), valueOf[measure]);
+                return { date, value: best ? best.value : null, extra: best && measure !== 'weight' ? best.set.targetWeight || 0 : 0 };
+            }) };
+        }).filter(Boolean);
+    };
+
     // Shown right after a workout: its length, sets, weight moved, and exercises heavier than in every earlier workout.
     const sessionSummary = (session, sessions, steps) => {
         const own = (steps || []).filter(step => step.completed && String(step.workout_session_id) === String(session.id));
@@ -384,5 +420,5 @@
     };
 
     window.TrainerProExerciseDomain = { normalize, matchesFilters, parseNumber, planSets, groupSteps, lastNumbers, restRemaining, formatClock, formatNumber, formatSet,
-        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, heaviestPerDay, sessionSummary, weeklyVolume, adherence, lastWorkout, lastSevenDays, trainedDaysByMember, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
+        performedSets, bodyweightLookup, searchKey, matchesSearch, estimateOneRepMax, personalRecords, heaviestPerDay, exerciseProgress, sessionSummary, weeklyVolume, adherence, lastWorkout, lastSevenDays, trainedDaysByMember, weekStartOf, todaySummary, ageOn, whatsappLink, assessmentSummary };
 })();

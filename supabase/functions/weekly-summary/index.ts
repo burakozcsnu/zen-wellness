@@ -1,3 +1,4 @@
+// Also holiday greetings by e-mail and push (?greetings, called every day).
 // Monday e-mail to each client: training progress and attendance of last week, this week's sessions, a general nutrition reminder.
 // No weight, measurement, nutrition plan or health data (KVKK). Written as a plain letter with links to the sender's own domain only:
 // banners, big buttons and links to other domains push a mail to Promotions or junk.
@@ -70,19 +71,92 @@ const attendanceDigest = (schedules: any[], attendance: any[], monday: number) =
         ...(count() ? [`Yanıt vermediğiniz: ${count()}`] : [])];
 };
 
-const render = (name: string, blocks: [string, string[]][], page: string) => {
+// The same plain letter for every mail: hello, the body, the club's name and the unsubscribe line.
+const letter = (title: string, name: string, body: string[], bodyHtml: string, stop: string, page: string) => {
     const hello = `Merhaba ${name.trim().split(/\s+/)[0]},`.replace(' ,', ',');
-    const close = 'Sorunuz olursa bu e-postayı yanıtlayabilirsiniz.';
-    const text = [hello, '', ...blocks.flatMap(([title, lines]) => [title, ...lines, '']), `Ayrıntılar uygulamada: ${APP}`, close, '', 'Zen Wellness Club', '', `Bu haftalık özeti almak istemiyorsanız: ${page}`].join('\n');
-    const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Haftalık özet</title></head>
+    const text = [hello, '', ...body, '', 'Zen Wellness Club', '', `${stop} istemiyorsanız: ${page}`].join('\n');
+    const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${title}</title></head>
 <body style="margin:0;padding:20px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.55;color:#2b2420;background:#ffffff;"><div style="max-width:520px;">
 <p>${escapeHtml(hello)}</p>
-${blocks.map(([title, lines]) => `<h2 style="margin:22px 0 4px;font-size:16px;color:#7a4a1c;">${escapeHtml(title)}</h2><p style="margin:0;">${lines.map(escapeHtml).join('<br>')}</p>`).join('\n')}
-<p style="margin:22px 0;">Ayrıntılar <a href="${APP}" style="color:#7a4a1c;">uygulamada</a>. ${close}</p>
+${bodyHtml}
 <p>Zen Wellness Club</p>
-<p style="font-size:13px;color:#6b5d52;">Bu haftalık özeti almak istemiyorsanız <a href="${escapeHtml(page)}" style="color:#7a4a1c;">abonelikten çıkın</a>.</p>
+<p style="font-size:13px;color:#6b5d52;">${stop} istemiyorsanız <a href="${escapeHtml(page)}" style="color:#7a4a1c;">abonelikten çıkın</a>.</p>
 </div></body></html>`;
     return { text, html };
+};
+
+const render = (name: string, blocks: [string, string[]][], page: string) => {
+    const close = 'Sorunuz olursa bu e-postayı yanıtlayabilirsiniz.';
+    return letter('Haftalık özet', name, [...blocks.flatMap(([title, lines]) => [title, ...lines, '']), `Ayrıntılar uygulamada: ${APP}`, close],
+        `${blocks.map(([title, lines]) => `<h2 style="margin:22px 0 4px;font-size:16px;color:#7a4a1c;">${escapeHtml(title)}</h2><p style="margin:0;">${lines.map(escapeHtml).join('<br>')}</p>`).join('\n')}
+<p style="margin:22px 0;">Ayrıntılar <a href="${APP}" style="color:#7a4a1c;">uygulamada</a>. ${close}</p>`, 'Bu haftalık özeti almak', page);
+};
+
+// Throws when Resend refuses the mail. A second run on the same day does not send it again (Resend remembers the key for 24 hours).
+const sendMail = async (member: any, subject: string, content: (page: string) => { text: string; html: string }, key: string, testTo?: string) => {
+    const query = testTo ? '' : `m=${member.id}&t=${await sign(String(member.id))}`;
+    const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', ...(!testTo && { 'Idempotency-Key': key }) },
+        body: JSON.stringify({
+            from: sender, to: testTo || member.email, subject: `${testTo ? '[TEST] ' : ''}${subject}`,
+            ...content(`${UNSUBSCRIBE_PAGE}?${query}`),
+            ...(!testTo && { headers: { 'List-Unsubscribe': `<${SELF}?${query}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } })
+        })
+    });
+    if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`);
+};
+const pause = () => new Promise(resolve => setTimeout(resolve, 150)); // Resend allows 10 requests a second
+
+const HOLIDAYS: Record<string, [string, string]> = {
+    '12-31': ['Mutlu yıllar! 🎉', 'Yeni yılınız kutlu olsun! Yeni yılın size ve sevdiklerinize sağlık, huzur ve bol enerji getirmesini dileriz.'],
+    '04-23': ['23 Nisan kutlu olsun! 🇹🇷', '23 Nisan Ulusal Egemenlik ve Çocuk Bayramı kutlu olsun! Tüm çocuklara sağlıklı, neşeli ve hareket dolu bir gelecek dileriz.'],
+    '05-19': ['19 Mayıs kutlu olsun! 🇹🇷', "19 Mayıs Atatürk'ü Anma, Gençlik ve Spor Bayramı kutlu olsun! Sporla dolu, sağlıklı günler dileriz."],
+    '08-30': ['30 Ağustos kutlu olsun! 🇹🇷', '30 Ağustos Zafer Bayramı kutlu olsun! Başta Gazi Mustafa Kemal Atatürk olmak üzere tüm kahramanlarımızı saygı ve minnetle anıyoruz.'],
+    '10-29': ['Cumhuriyet Bayramımız kutlu olsun! 🇹🇷', "29 Ekim Cumhuriyet Bayramımız kutlu olsun! Cumhuriyetimizin kurucusu Gazi Mustafa Kemal Atatürk'ü saygı ve minnetle anıyoruz."]
+};
+const RAMAZAN: [string, string] = ['İyi bayramlar!', 'Ramazan Bayramınız kutlu olsun! Size ve sevdiklerinize sağlık, huzur ve mutluluk dolu bir bayram dileriz.'];
+const KURBAN: [string, string] = ['İyi bayramlar!', 'Kurban Bayramınız kutlu olsun! Size ve sevdiklerinize sağlık, huzur ve mutluluk dolu bir bayram dileriz.'];
+// First days from Diyanet's calendar (vakithesaplama.diyanet.gov.tr).
+// shortcut: the list ends in 2032, add the next years before then or these two greetings stop.
+for (const day of ['2027-03-09', '2028-02-26', '2029-02-14', '2030-02-04', '2031-01-24', '2032-01-14']) HOLIDAYS[day] = RAMAZAN;
+for (const day of ['2027-05-16', '2028-05-05', '2029-04-24', '2030-04-13', '2031-04-02', '2032-03-22']) HOLIDAYS[day] = KURBAN;
+
+// Called every day; does nothing unless the day is in the list. Everyone with a login gets the notification (and push);
+// the mail skips those who unsubscribed. With testTo, one example mail goes to that address only.
+const greetAll = async (day: string, testTo?: string) => {
+    const result = { sent: 0, failed: 0, notified: 0 };
+    const holiday = HOLIDAYS[day] || HOLIDAYS[day.slice(5)];
+    if (!holiday) return result;
+    const [title, message] = holiday;
+    const [members, optouts] = await Promise.all([
+        db('uyeler?select=id,ad_soyad,email&auth_user_id=not.is.null&order=id'),
+        db('weekly_email_optouts?select=member_id')
+    ]);
+    // Half a day off the weekly reminder's ids, which start at Monday 00:00: a holiday can be a Monday.
+    if (!testTo && members.length) {
+        try {
+            await db('schedule_notifications?on_conflict=id', {
+                method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+                body: JSON.stringify(members.map((member: any) => ({ id: Date.parse(day) + DAY_MS / 2 + member.id, member_id: member.id, action: 'created', title, message })))
+            });
+            result.notified = members.length;
+        } catch (error) {
+            console.error('Greeting notifications failed:', String(error)); // the mails still go out
+        }
+    }
+    const out = new Set(optouts.map((row: any) => row.member_id));
+    for (const member of testTo ? members.slice(0, 1) : members.filter((row: any) => row.email && !out.has(row.id))) {
+        try {
+            await sendMail(member, title, page => letter(title, member.ad_soyad || '', [message], `<p>${escapeHtml(message)}</p>`, 'Bu e-postaları almak', page), `greeting-${member.id}-${day}`, testTo);
+            result.sent += 1;
+        } catch (error) {
+            result.failed += 1;
+            console.error(`Greeting failed for member ${member.id}:`, String(error)); // no name or address in the log
+        }
+        await pause();
+    }
+    return result;
 };
 
 // With testTo, one example goes to that address only: no client is mailed, and its unsubscribe link carries no client.
@@ -129,25 +203,14 @@ const sendAll = async (testTo?: string) => {
                 ['Bu haftaki seanslarınız', planned.length ? planned : ['Planlanmış seansınız yok.']],
                 ['Beslenme hatırlatması', ['Beslenme düzeninizi bu hafta da koruyun ve planınıza sadık kalın.']]
             ];
-            const query = testTo ? '' : `m=${member.id}&t=${await sign(String(member.id))}`;
-            const response = await fetch('https://api.resend.com/emails', {
-                method: 'POST',
-                // A second run in the same week does not send the mail again (Resend remembers the key for 24 hours).
-                headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', ...(!testTo && { 'Idempotency-Key': `weekly-${member.id}-${until}` }) },
-                body: JSON.stringify({
-                    from: sender, to: testTo || member.email, subject: `${testTo ? '[TEST] ' : ''}Geçen haftanız: ${lastWeek}`,
-                    ...render(member.ad_soyad || '', blocks, `${UNSUBSCRIBE_PAGE}?${query}`),
-                    ...(!testTo && { headers: { 'List-Unsubscribe': `<${SELF}?${query}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } })
-                })
-            });
-            if (!response.ok) throw new Error(`Resend: HTTP ${response.status}`);
+            await sendMail(member, `Geçen haftanız: ${lastWeek}`, page => render(member.ad_soyad || '', blocks, page), `weekly-${member.id}-${until}`, testTo);
             result.sent += 1;
             if (!testTo) await remind(member.id, monday);
         } catch (error) {
             result.failed += 1;
             console.error(`Weekly summary failed for member ${member.id}:`, String(error)); // no name or address in the log
         }
-        await new Promise(resolve => setTimeout(resolve, 150)); // Resend allows 10 requests a second
+        await pause();
     }
     return result;
 };
@@ -171,5 +234,8 @@ Deno.serve(async request => {
         }
     }
     if (request.method !== 'POST' || request.headers.get('authorization') !== `Bearer ${cronSecret}`) return new Response('Unauthorized', { status: 401 });
-    return Response.json(await sendAll(query.has('test') ? env('FORWARD_TO') : undefined));
+    const testTo = query.has('test') ? env('FORWARD_TO') : undefined;
+    // ?greetings is today's holiday; ?greetings=2027-03-09 is that day's.
+    if (query.has('greetings')) return Response.json(await greetAll(query.get('greetings') || localDate(Date.now()), testTo));
+    return Response.json(await sendAll(testTo));
 });
